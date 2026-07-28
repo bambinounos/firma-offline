@@ -510,10 +510,21 @@ def cmd_web(args) -> int:
     print(f"  certificados: {DIR_CERTIFICADOS}")
     print(f"  salida:       {DIR_SALIDA}")
     if args.host not in ("127.0.0.1", "localhost"):
-        print(
-            "  ! Estás escuchando fuera de la máquina local. Esta web recibe "
-            "claves de certificados: no la dejes accesible en una red."
-        )
+        # Dentro de un contenedor hay que escuchar en 0.0.0.0 para que el
+        # reenvío de puertos funcione, y ahí quien decide la exposición real es
+        # el mapeo (docker-compose usa 127.0.0.1:8091). Se distingue el caso
+        # para no dar una alarma que no corresponde.
+        if Path("/.dockerenv").exists():
+            print(
+                "  Dentro de un contenedor: la exposición real la define el "
+                "mapeo de puertos. El compose de este repo la deja sólo en "
+                "127.0.0.1."
+            )
+        else:
+            print(
+                "  ! Estás escuchando fuera de la máquina local. Esta web recibe "
+                "claves de certificados: no la dejes accesible en una red."
+            )
     uvicorn.run(app, host=args.host, port=args.puerto, log_level="warning")
     return SALIDA_OK
 

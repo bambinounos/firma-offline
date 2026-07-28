@@ -6,11 +6,16 @@
 
 FROM python:3.12-slim
 
+# Las rutas apuntan a los volúmenes, no al directorio de la aplicación: dentro
+# de la imagen no existen `certificados/` ni `salida/`, y sin esto el programa
+# buscaría los .p12 donde no hay nada.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     FIRMA_ESTADO_DIR=/datos/estado \
     FIRMA_RAICES_DIR=/app/recursos/ca_ecuador \
-    FIRMA_CRL_DIR=/datos/crl
+    FIRMA_CRL_DIR=/datos/crl \
+    FIRMA_CERTIFICADOS_DIR=/certificados \
+    FIRMA_SALIDA_DIR=/salida
 
 WORKDIR /app
 
