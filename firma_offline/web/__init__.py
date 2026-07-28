@@ -1,0 +1,221 @@
+"""
+Web local para elegir dónde va la firma.
+
+Escucha sólo en 127.0.0.1. Maneja claves privadas, así que no tiene sentido
+exponerla en una red.
+
+Dos decisiones que vienen del requisito de funcionar sin internet:
+
+* Las páginas del PDF se rasterizan en el servidor con PyMuPDF y se mandan como
+  imagen. La alternativa habitual —pdf.js en el navegador— obligaría a empotrar
+  varios megabytes de JavaScript o, peor, a traerlos de un CDN.
+* No hay una sola petición a un servidor externo: ni fuentes, ni hojas de
+  estilo, ni scripts. Todo lo que la página necesita viaja en la respuesta.
+
+La clave del `.p12` llega por el formulario, se usa y se descarta. No se guarda
+en disco, ni en la sesión, ni en el registro.
+"""
+
+from __future__ import annotations
+
+import shutil
+import uuid
+from pathlib import Path
+
+# Estos van al nivel del módulo a propósito: con `from __future__ import
+# annotations` las anotaciones quedan como texto, y si UploadFile se importara
+# dentro de la función pydantic no podría resolver el nombre al registrar la
+# ruta. El síntoma es un error de "type not fully defined" recién al subir un
+# archivo, no al arrancar.
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+
+TITULO = "firma-offline"
+
+
+def crear_app(
+    dir_estado: Path,
+    dir_certificados: Path,
+    dir_salida: Path,
+    dir_raices: Path,
+    dir_crls: Path,
+):
+    from .. import FirmaError, certificados, pdf_firma, reloj, sellado, verificacion
+    from .. import apariencia as ap
+    from .plantilla import pagina
+
+    trabajo = Path(dir_estado) / "web"
+    trabajo.mkdir(parents=True, exist_ok=True)
+
+    app = FastAPI(title=TITULO, docs_url=None, redoc_url=None)
+
+    def _ruta_trabajo(sesion: str) -> Path:
+        # El identificador viene del cliente: se valida para que no pueda
+        # apuntar fuera del directorio de trabajo.
+        try:
+            uuid.UUID(sesion)
+        except (ValueError, AttributeError):
+            raise HTTPException(status_code=400, detail="Identificador inválido")
+        destino = trabajo / sesion
+        if not destino.is_dir():
+            raise HTTPException(status_code=404, detail="Documento no encontrado")
+        return destino
+
+    def _certificados_disponibles() -> list[str]:
+        carpeta = Path(dir_certificados)
+        if not carpeta.is_dir():
+            return []
+        return sorted(
+            p.name for p in carpeta.iterdir() if p.suffix.lower() in (".p12", ".pfx")
+        )
+
+    @app.get("/", response_class=HTMLResponse)
+    def inicio():
+        return pagina(
+            certificados_disponibles=_certificados_disponibles(),
+            pendientes=len(sellado.leer_cola(dir_estado)),
+            rect_default=ap.RECT_DEFAULT,
+            razon_default=ap.RAZON_DEFAULT,
+            ubicacion_default=ap.UBICACION_DEFAULT,
+            pie_default=ap.PIE_DEFAULT,
+        )
+
+    @app.post("/documento")
+    async def subir(archivo: UploadFile = File(...)):
+        if not (archivo.filename or "").lower().endswith(".pdf"):
+            raise HTTPException(status_code=400, detail="Solo se aceptan archivos PDF")
+        sesion = str(uuid.uuid4())
+        carpeta = trabajo / sesion
+        carpeta.mkdir(parents=True)
+        destino = carpeta / "original.pdf"
+        with open(destino, "wb") as fh:
+            shutil.copyfileobj(archivo.file, fh)
+
+        import fitz
+
+        try:
+            with fitz.open(destino) as doc:
+                paginas = [
+                    {"ancho": p.rect.width, "alto": p.rect.height} for p in doc
+                ]
+        except Exception:
+            shutil.rmtree(carpeta, ignore_errors=True)
+            raise HTTPException(status_code=400, detail="El archivo no es un PDF válido")
+
+        (carpeta / "nombre.txt").write_text(archivo.filename or "documento.pdf")
+        return JSONResponse(
+            {"sesion": sesion, "nombre": archivo.filename, "paginas": paginas}
+        )
+
+    @app.get("/documento/{sesion}/pagina/{numero}")
+    def imagen(sesion: str, numero: int, escala: float = 1.5):
+        import fitz
+
+        carpeta = _ruta_trabajo(sesion)
+        escala = max(0.5, min(3.0, escala))
+        with fitz.open(carpeta / "original.pdf") as doc:
+            if not 1 <= numero <= doc.page_count:
+                raise HTTPException(status_code=404, detail="Esa página no existe")
+            pix = doc[numero - 1].get_pixmap(matrix=fitz.Matrix(escala, escala))
+            return Response(content=pix.tobytes("png"), media_type="image/png")
+
+    @app.post("/documento/{sesion}/firmar")
+    def firmar(
+        sesion: str,
+        p12: str = Form(...),
+        clave: str = Form(...),
+        pagina_numero: int = Form(1),
+        x1: float = Form(...),
+        y1: float = Form(...),
+        x2: float = Form(...),
+        y2: float = Form(...),
+        razon: str = Form(ap.RAZON_DEFAULT),
+        ubicacion: str = Form(ap.UBICACION_DEFAULT),
+        pie: str = Form(ap.PIE_DEFAULT),
+        modo_fecha: str = Form("sistema"),
+        fecha: str = Form(""),
+        visible: bool = Form(True),
+    ):
+        carpeta = _ruta_trabajo(sesion)
+        ruta_p12 = Path(dir_certificados) / Path(p12).name
+        if not ruta_p12.is_file():
+            raise HTTPException(status_code=400, detail=f"No encuentro {p12}")
+
+        try:
+            firmante, datos = certificados.cargar(ruta_p12, clave)
+            marca = reloj.resolver(
+                modo=modo_fecha,
+                fecha_manual=fecha or None,
+                estado_dir=dir_estado,
+            )
+            nombre = (carpeta / "nombre.txt").read_text().strip() or "documento.pdf"
+            salida = Path(dir_salida) / f"{Path(nombre).stem}_firmado.pdf"
+            contador = 1
+            while salida.exists():
+                contador += 1
+                salida = Path(dir_salida) / f"{Path(nombre).stem}_firmado_{contador}.pdf"
+
+            resultado = pdf_firma.firmar(
+                carpeta / "original.pdf",
+                firmante,
+                datos,
+                marca,
+                salida=salida,
+                pagina=pagina_numero,
+                rect=(int(x1), int(y1), int(x2), int(y2)),
+                razon=razon,
+                ubicacion=ubicacion,
+                pie=pie,
+                visible=visible,
+            )
+        except FirmaError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            clave = ""  # no queda en el marco de la función más de lo necesario
+
+        sellado.anotar_pendiente(dir_estado, resultado)
+        resultado["descarga"] = f"/descargar/{Path(resultado['salida']).name}"
+        return JSONResponse(resultado)
+
+    @app.get("/descargar/{nombre}")
+    def descargar(nombre: str):
+        destino = Path(dir_salida) / Path(nombre).name
+        if not destino.is_file():
+            raise HTTPException(status_code=404, detail="No encuentro ese archivo")
+        return FileResponse(destino, media_type="application/pdf", filename=destino.name)
+
+    @app.get("/estado")
+    def estado_general():
+        from .. import confianza
+
+        return {
+            "pendientes_de_sello": sellado.leer_cola(dir_estado),
+            "confianza": confianza.estado(dir_raices),
+            "crls": confianza.antiguedad_crls(dir_crls),
+        }
+
+    @app.post("/verificar/{sesion}")
+    def verificar(sesion: str):
+        carpeta = _ruta_trabajo(sesion)
+        return JSONResponse(
+            verificacion.verificar_pdf(
+                carpeta / "original.pdf", dir_raices=dir_raices, dir_crls=dir_crls
+            )
+        )
+
+    @app.middleware("http")
+    async def sin_recursos_externos(request: Request, call_next):
+        """Prohíbe al navegador pedir cualquier cosa fuera de esta página.
+
+        Es la contraparte de la promesa de funcionar sin internet: si algún día
+        alguien agrega un script de un CDN, el navegador lo bloquea y el error
+        aparece enseguida, en vez de descubrirse el día que no haya red.
+        """
+        respuesta = await call_next(request)
+        respuesta.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; "
+            "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"
+        )
+        return respuesta
+
+    return app

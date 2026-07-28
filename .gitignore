@@ -1,0 +1,35 @@
+# === NUNCA COMMITEAR: material criptográfico ===
+*.p12
+*.pfx
+*.jks
+*.key
+*.pem
+certificados/
+!certificados/.gitkeep
+
+# === Datos de trabajo del operador ===
+entrada/
+salida/
+estado/
+recursos/crl_cache/*
+!recursos/crl_cache/.gitkeep
+
+# === Secretos ===
+.env
+.env.*
+!.env.ejemplo
+
+# === Python ===
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# === Sistema ===
+.DS_Store
+*.swp

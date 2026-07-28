@@ -1,0 +1,23 @@
+# Motor de firma. MIT: a diferencia de la librería oficial de FirmaEC (AGPL-3.0,
+# con cláusula de red), no impone obligaciones al servir la web.
+pyHanko==0.34.1
+pyhanko-certvalidator==0.30.2
+
+# Criptografía: CMS EnvelopedData para cifrar a un destinatario (PKCS7EnvelopeBuilder)
+# y lectura de certificados.
+cryptography>=46.0
+asn1crypto>=1.5
+
+# QR del recuadro visible (dependencia de pyHanko, se fija explícita porque el
+# formato del QR es parte del contrato con FirmaEC).
+qrcode>=8.0
+Pillow>=11.0
+
+# Web local. Las páginas del PDF se rasterizan en el servidor con PyMuPDF y se
+# muestran como imagen: así no hace falta empotrar pdf.js ni pedir nada a un
+# CDN, que es incompatible con el requisito de funcionar sin red.
+fastapi>=0.115
+uvicorn>=0.34
+python-multipart>=0.0.20
+Jinja2>=3.1
+pymupdf>=1.24

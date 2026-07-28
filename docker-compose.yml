@@ -1,0 +1,51 @@
+# firma-offline — despliegue local.
+#
+#   docker compose build
+#   docker compose run --rm firma firmar /entrada/documento.pdf \
+#       --p12 /certificados/mi_certificado.p12 -o /salida/documento_firmado.pdf
+#
+# La prueba que define el proyecto (firmar con la red apagada):
+#   docker compose run --rm --network none firma firmar /entrada/documento.pdf \
+#       --p12 /certificados/mi_certificado.p12 -o /salida/firmado.pdf
+#
+# Los certificados se montan en sólo lectura. La clave nunca va en este
+# archivo: se pasa con --clave, por la variable FIRMA_P12_CLAVE, o se pregunta
+# de forma interactiva.
+
+services:
+  firma:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: firma-offline:local
+    container_name: firma-offline
+    volumes:
+      - ./entrada:/entrada
+      - ./salida:/salida
+      - ./certificados:/certificados:ro
+      - firma_estado:/datos
+    environment:
+      FIRMA_P12_CLAVE: ${FIRMA_P12_CLAVE:-}
+    # Sin puertos: el CLI no escucha nada. La web se levanta con el perfil de
+    # abajo, y sólo en 127.0.0.1.
+
+  web:
+    profiles: ["web"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: firma-offline:local
+    container_name: firma-offline-web
+    command: ["web", "--host", "0.0.0.0", "--puerto", "8091"]
+    ports:
+      # Atado a la interfaz local a propósito: este servicio maneja claves
+      # privadas y no debe quedar expuesto en la red.
+      - "127.0.0.1:8091:8091"
+    volumes:
+      - ./entrada:/entrada
+      - ./salida:/salida
+      - ./certificados:/certificados:ro
+      - firma_estado:/datos
+
+volumes:
+  firma_estado:

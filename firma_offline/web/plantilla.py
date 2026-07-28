@@ -1,0 +1,244 @@
+"""
+La página de la web local, en un solo archivo.
+
+Está todo acá adentro —estilos y script incluidos— por el mismo motivo que el
+resto del proyecto: no puede depender de que haya red para traer nada.
+"""
+
+from __future__ import annotations
+
+import html
+
+
+def pagina(
+    certificados_disponibles: list[str],
+    pendientes: int,
+    rect_default: tuple[int, int, int, int],
+    razon_default: str,
+    ubicacion_default: str,
+    pie_default: str,
+) -> str:
+    opciones = "".join(
+        f'<option value="{html.escape(n)}">{html.escape(n)}</option>'
+        for n in certificados_disponibles
+    )
+    if not opciones:
+        opciones = '<option value="">(no hay .p12 en la carpeta certificados/)</option>'
+
+    aviso_pendientes = (
+        f'<p class="nota">{pendientes} documento(s) esperando sello de tiempo. '
+        f"Con internet: <code>python main.py sellar --pendientes</code></p>"
+        if pendientes
+        else ""
+    )
+
+    return f"""<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>firma-offline</title>
+<style>
+  :root {{ color-scheme: light dark; }}
+  body {{ font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem;
+         max-width: 1100px; margin-inline: auto; line-height: 1.5; }}
+  h1 {{ font-size: 1.4rem; margin: 0 0 .25rem; }}
+  .sub {{ color: #666; margin: 0 0 1.5rem; }}
+  .fila {{ display: flex; gap: 2rem; flex-wrap: wrap; align-items: flex-start; }}
+  .panel {{ flex: 1 1 320px; min-width: 300px; }}
+  .lienzo {{ flex: 2 1 480px; min-width: 320px; }}
+  label {{ display: block; margin: .75rem 0 .2rem; font-weight: 600; font-size: .9rem; }}
+  input, select, button {{ font: inherit; padding: .45rem .5rem; width: 100%;
+         box-sizing: border-box; border: 1px solid #999; border-radius: 4px;
+         background: transparent; color: inherit; }}
+  button {{ background: #1a56db; color: #fff; border: 0; cursor: pointer;
+            font-weight: 600; padding: .7rem; margin-top: 1rem; }}
+  button:disabled {{ background: #999; cursor: not-allowed; }}
+  .hoja {{ position: relative; display: inline-block; border: 1px solid #bbb;
+           touch-action: none; user-select: none; }}
+  .hoja img {{ display: block; max-width: 100%; }}
+  #marco {{ position: absolute; border: 2px dashed #1a56db;
+            background: rgba(26,86,219,.12); display: none; pointer-events: none; }}
+  .nota {{ font-size: .85rem; color: #666; }}
+  .aviso {{ border-left: 3px solid #d97706; padding: .5rem .75rem; margin: .5rem 0;
+            background: rgba(217,119,6,.08); font-size: .9rem; }}
+  .error {{ border-left-color: #dc2626; background: rgba(220,38,38,.08); }}
+  .ok {{ border-left-color: #059669; background: rgba(5,150,105,.08); }}
+  code {{ font-size: .85em; }}
+  .oculto {{ display: none; }}
+</style>
+</head>
+<body>
+<h1>firma-offline</h1>
+<p class="sub">Firma electrónica sin depender de internet.</p>
+{aviso_pendientes}
+
+<div class="fila">
+  <div class="panel">
+    <label for="archivo">1. Documento PDF</label>
+    <input type="file" id="archivo" accept="application/pdf">
+
+    <div id="controles" class="oculto">
+      <label for="pagina">2. Página</label>
+      <select id="pagina"></select>
+      <p class="nota">Arrastra sobre la hoja para marcar dónde va la firma.
+      Si no marcas nada se usa la posición de siempre.</p>
+
+      <label for="p12">3. Certificado</label>
+      <select id="p12">{opciones}</select>
+
+      <label for="clave">Clave del certificado</label>
+      <input type="password" id="clave" autocomplete="off"
+             placeholder="no se guarda en ningún lado">
+
+      <label for="modo">4. Fecha de la firma</label>
+      <select id="modo">
+        <option value="sistema">Reloj del equipo</option>
+        <option value="manual">La declaro yo</option>
+      </select>
+      <input type="datetime-local" id="fecha" class="oculto">
+
+      <details>
+        <summary style="margin-top:1rem;cursor:pointer">Más opciones</summary>
+        <label for="razon">Razón</label>
+        <input type="text" id="razon" value="{html.escape(razon_default)}">
+        <label for="ubicacion">Localización</label>
+        <input type="text" id="ubicacion" value="{html.escape(ubicacion_default)}">
+        <label for="pie">Última línea del recuadro</label>
+        <input type="text" id="pie" value="{html.escape(pie_default)}">
+      </details>
+
+      <button id="firmar">Firmar documento</button>
+      <div id="resultado"></div>
+    </div>
+  </div>
+
+  <div class="lienzo">
+    <div class="hoja" id="hoja">
+      <img id="vista" alt="">
+      <div id="marco"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const RECT_DEFAULT = {list(rect_default)};
+let sesion = null, paginas = [], escala = 1.5, sel = null;
+
+const $ = (id) => document.getElementById(id);
+
+$("archivo").addEventListener("change", async (ev) => {{
+  const archivo = ev.target.files[0];
+  if (!archivo) return;
+  const cuerpo = new FormData();
+  cuerpo.append("archivo", archivo);
+  const r = await fetch("/documento", {{ method: "POST", body: cuerpo }});
+  if (!r.ok) {{ mostrar((await r.json()).detail, "error"); return; }}
+  const datos = await r.json();
+  sesion = datos.sesion; paginas = datos.paginas;
+  $("pagina").innerHTML = paginas
+    .map((_, i) => `<option value="${{i + 1}}">Página ${{i + 1}} de ${{paginas.length}}</option>`)
+    .join("");
+  $("controles").classList.remove("oculto");
+  cargarPagina();
+}});
+
+$("pagina").addEventListener("change", cargarPagina);
+$("modo").addEventListener("change", () => {{
+  $("fecha").classList.toggle("oculto", $("modo").value !== "manual");
+}});
+
+function cargarPagina() {{
+  sel = null; $("marco").style.display = "none";
+  const n = parseInt($("pagina").value || "1", 10);
+  $("vista").src = `/documento/${{sesion}}/pagina/${{n}}?escala=${{escala}}`;
+}}
+
+// Selección del recuadro. Se trabaja en píxeles de la imagen y al final se
+// convierte a puntos PDF, que tienen el origen abajo a la izquierda.
+const hoja = $("hoja");
+let inicio = null;
+hoja.addEventListener("pointerdown", (e) => {{
+  if (e.target.id !== "vista") return;
+  const caja = $("vista").getBoundingClientRect();
+  inicio = {{ x: e.clientX - caja.left, y: e.clientY - caja.top }};
+  hoja.setPointerCapture(e.pointerId);
+}});
+hoja.addEventListener("pointermove", (e) => {{
+  if (!inicio) return;
+  const caja = $("vista").getBoundingClientRect();
+  dibujar(inicio, {{ x: e.clientX - caja.left, y: e.clientY - caja.top }});
+}});
+hoja.addEventListener("pointerup", (e) => {{
+  if (!inicio) return;
+  const caja = $("vista").getBoundingClientRect();
+  const fin = {{ x: e.clientX - caja.left, y: e.clientY - caja.top }};
+  dibujar(inicio, fin);
+  guardarSeleccion(inicio, fin, caja);
+  inicio = null;
+}});
+
+function dibujar(a, b) {{
+  const m = $("marco");
+  m.style.display = "block";
+  m.style.left = Math.min(a.x, b.x) + "px";
+  m.style.top = Math.min(a.y, b.y) + "px";
+  m.style.width = Math.abs(b.x - a.x) + "px";
+  m.style.height = Math.abs(b.y - a.y) + "px";
+}}
+
+function guardarSeleccion(a, b, caja) {{
+  const n = parseInt($("pagina").value || "1", 10);
+  const pag = paginas[n - 1];
+  // La imagen se muestra escalada por CSS: se pasa a proporción de la página
+  // y de ahí a puntos, con el eje Y invertido.
+  const px = (v) => (v / caja.width) * pag.ancho;
+  const py = (v) => pag.alto - (v / caja.height) * pag.alto;
+  const x1 = Math.min(px(a.x), px(b.x)), x2 = Math.max(px(a.x), px(b.x));
+  const y1 = Math.min(py(a.y), py(b.y)), y2 = Math.max(py(a.y), py(b.y));
+  sel = (x2 - x1) < 20 || (y2 - y1) < 20 ? null : [x1, y1, x2, y2];
+  if (!sel) {{ $("marco").style.display = "none"; }}
+}}
+
+$("firmar").addEventListener("click", async () => {{
+  if (!sesion) return;
+  const boton = $("firmar");
+  boton.disabled = true; boton.textContent = "Firmando…";
+  const r = RECT_DEFAULT, s = sel || r;
+  const cuerpo = new FormData();
+  cuerpo.append("p12", $("p12").value);
+  cuerpo.append("clave", $("clave").value);
+  cuerpo.append("pagina_numero", $("pagina").value);
+  cuerpo.append("x1", Math.round(s[0])); cuerpo.append("y1", Math.round(s[1]));
+  cuerpo.append("x2", Math.round(s[2])); cuerpo.append("y2", Math.round(s[3]));
+  cuerpo.append("razon", $("razon").value);
+  cuerpo.append("ubicacion", $("ubicacion").value);
+  cuerpo.append("pie", $("pie").value);
+  cuerpo.append("modo_fecha", $("modo").value);
+  cuerpo.append("fecha", $("fecha").value || "");
+
+  try {{
+    const resp = await fetch(`/documento/${{sesion}}/firmar`, {{ method: "POST", body: cuerpo }});
+    const datos = await resp.json();
+    if (!resp.ok) {{ mostrar(datos.detail || "No se pudo firmar", "error"); return; }}
+    let texto = `<div class="aviso ok"><strong>Firmado.</strong><br>` +
+      `${{datos.firmante}} · ${{datos.fecha.descripcion}}<br>` +
+      `<a href="${{datos.descarga}}">Descargar el PDF firmado</a></div>`;
+    for (const a of datos.avisos || []) texto += `<div class="aviso">${{a}}</div>`;
+    if (!datos.sellada_por_tsa) texto +=
+      `<p class="nota">Quedó en la cola de sellado: cuando tengas internet, ` +
+      `<code>python main.py sellar --pendientes</code>.</p>`;
+    $("resultado").innerHTML = texto;
+    $("clave").value = "";
+  }} finally {{
+    boton.disabled = false; boton.textContent = "Firmar documento";
+  }}
+}});
+
+function mostrar(mensaje, clase) {{
+  $("resultado").innerHTML = `<div class="aviso ${{clase || ""}}">${{mensaje}}</div>`;
+}}
+</script>
+</body>
+</html>
+"""

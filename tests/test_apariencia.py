@@ -1,0 +1,138 @@
+"""El recuadro visible y el QR tienen que ser equivalentes a los de FirmaEC.
+
+Los valores esperados no son inventados: salen de leer el bytecode del JAR
+oficial y de decodificar un QR generado por el firmador del gobierno.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from firma_offline import apariencia as ap
+
+
+def test_payload_qr_tiene_el_formato_de_firmaec():
+    payload = ap.construir_payload_qr(
+        firmante="WILSON EDMUNDO MONTERO QUIROZ",
+        razon="Firma de oferta de contratacion publica",
+        ubicacion="Ecuador",
+        fecha="2026-07-28T17:02:03-05:00",
+    )
+    assert payload.splitlines() == [
+        "FIRMADO POR: WILSON EDMUNDO MONTERO QUIROZ",
+        "RAZON: Firma de oferta de contratacion publica",
+        "LOCALIZACION: Ecuador",
+        "FECHA: 2026-07-28T17:02:03-05:00",
+    ]
+
+
+def test_payload_qr_conserva_el_texto_extra():
+    payload = ap.construir_payload_qr("X", fecha="2026-01-01T00:00:00-05:00",
+                                      extra="EXPEDIENTE 42")
+    assert payload.splitlines()[-1] == "EXPEDIENTE 42"
+
+
+def test_payload_qr_se_transcribe_a_ascii_como_zxing():
+    # FirmaEC codifica el QR en US-ASCII: las tildes y la ñ no sobreviven.
+    payload = ap.construir_payload_qr("MUÑOZ PÉREZ", razon="Cesión")
+    assert "MUNOZ PEREZ" in payload
+    assert "Cesion" in payload
+    payload.encode("ascii")  # no debe lanzar
+
+
+def test_fecha_del_qr_lleva_dos_puntos_en_el_huso():
+    # FirmaEC escribe -05:00; strftime('%z') daría -0500.
+    momento = datetime(2026, 7, 28, 9, 15, 0, tzinfo=timezone(timedelta(hours=-5)))
+    assert ap.fecha_para_qr(momento) == "2026-07-28T09:15:00-05:00"
+
+
+def test_descomponer_es_la_inversa_de_construir():
+    payload = ap.construir_payload_qr("ANA LOPEZ", "Razon X", "Quito",
+                                      "2026-07-28T09:15:00-05:00", "nota")
+    campos = ap.descomponer_payload_qr(payload)
+    assert campos["firmante"] == "ANA LOPEZ"
+    assert campos["razon"] == "Razon X"
+    assert campos["ubicacion"] == "Quito"
+    assert campos["fecha"] == "2026-07-28T09:15:00-05:00"
+    assert campos["extra"] == "nota"
+
+
+def test_descomponer_lee_un_qr_real_de_firmaec():
+    """Contenido tal cual salió de decodificar un PDF firmado con FirmaEC."""
+    real = (
+        "FIRMADO POR: WILSON EDMUNDO MONTERO QUIROZ\n"
+        "RAZON: Firma de oferta de contratacion publica\n"
+        "LOCALIZACION: Ecuador\n"
+        "FECHA: 2026-07-28T17:02:03-05:00\n"
+    )
+    campos = ap.descomponer_payload_qr(real)
+    assert campos["firmante"] == "WILSON EDMUNDO MONTERO QUIROZ"
+    assert campos["fecha"].endswith("-05:00")
+
+
+def test_texto_visible_replica_el_de_firmaec():
+    assert ap.texto_visible("ANA LOPEZ").splitlines() == [
+        "Firmado electrónicamente por:",
+        "ANA LOPEZ",
+        "Validar únicamente con FirmaEC",
+    ]
+
+
+def test_el_pie_es_configurable():
+    texto = ap.texto_visible("ANA", pie="Firmado con firma-offline")
+    assert texto.endswith("Firmado con firma-offline")
+
+
+# --- tamaño del QR -------------------------------------------------------
+
+
+def test_el_recuadro_por_defecto_deja_el_qr_legible():
+    payload = ap.construir_payload_qr(
+        "WILSON EDMUNDO MONTERO QUIROZ",
+        "Firma de oferta de contratacion publica",
+        "Ecuador",
+        "2026-07-28T17:02:03-05:00",
+    )
+    lado = ap.calcular_lado_qr(payload, ap.RECT_DEFAULT)
+    evaluacion = ap.evaluar_legibilidad_qr(payload, lado)
+    assert evaluacion["legible"], evaluacion
+    assert evaluacion["mm_por_modulo"] >= ap.MM_POR_MODULO_MINIMO
+
+
+def test_un_recuadro_chico_avisa_en_vez_de_entregar_un_qr_ilegible():
+    payload = ap.construir_payload_qr("ALGUIEN", fecha="2026-07-28T09:00:00-05:00")
+    evaluacion = ap.evaluar_legibilidad_qr(payload, lado_pt=30)
+    assert not evaluacion["legible"]
+    assert "mm por módulo" in evaluacion["aviso"]
+    assert "--pos" in evaluacion["aviso"]
+
+
+def test_el_qr_no_se_pasa_del_recuadro():
+    payload = ap.construir_payload_qr("ALGUIEN", fecha="2026-07-28T09:00:00-05:00")
+    rect = (0, 0, 400, 60)
+    lado = ap.calcular_lado_qr(payload, rect)
+    assert lado <= (rect[3] - rect[1])
+
+
+def test_mas_texto_en_el_qr_exige_mas_modulos():
+    corto = ap.construir_payload_qr("A", fecha="2026-01-01T00:00:00-05:00")
+    largo = ap.construir_payload_qr("A", fecha="2026-01-01T00:00:00-05:00",
+                                    extra="x" * 400)
+    assert ap.modulos_qr(largo) > ap.modulos_qr(corto)
+
+
+# --- posición ------------------------------------------------------------
+
+
+def test_parsear_rect_acepta_cuatro_numeros():
+    assert ap.parsear_rect("10,20,300,400") == (10, 20, 300, 400)
+
+
+def test_parsear_rect_sin_valor_usa_el_default():
+    assert ap.parsear_rect(None) == ap.RECT_DEFAULT
+
+
+@pytest.mark.parametrize("entrada", ["1,2,3", "a,b,c,d", "300,400,10,20"])
+def test_parsear_rect_rechaza_lo_que_no_sirve(entrada):
+    with pytest.raises(ValueError):
+        ap.parsear_rect(entrada)
