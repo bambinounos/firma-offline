@@ -80,6 +80,7 @@ def firmar(
     pie: str = ap.PIE_DEFAULT,
     extra_qr: str = "",
     visible: bool = True,
+    posicion_qr: str = ap.POSICION_QR_DEFAULT,
     timestamper=None,
 ) -> dict:
     """Firma un PDF y devuelve el detalle de lo que hizo.
@@ -122,9 +123,9 @@ def firmar(
         spec = fields.SigFieldSpec(
             sig_field_name=campo, on_page=indice_pagina, box=rect
         )
-        lado_qr = ap.calcular_lado_qr(payload, rect)
+        lado_qr = ap.calcular_lado_qr(payload, rect, posicion_qr)
         legibilidad = ap.evaluar_legibilidad_qr(payload, lado_qr)
-        estilo = ap.estilo_qr(pie=pie, tamano_qr=lado_qr)
+        estilo = ap.estilo_qr(pie=pie, tamano_qr=lado_qr, posicion_qr=posicion_qr)
         params = ap.params_apariencia(datos.titular, payload, pie=pie)
     else:
         spec = fields.SigFieldSpec(sig_field_name=campo)
@@ -165,6 +166,7 @@ def firmar(
         "visible": visible,
         "pagina": pagina if visible else None,
         "rect": list(rect) if visible else None,
+        "posicion_qr": posicion_qr if visible else None,
         "firmante": datos.titular,
         "documento": datos.documento,
         "autoridad": datos.autoridad,

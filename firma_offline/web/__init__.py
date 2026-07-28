@@ -78,6 +78,7 @@ def crear_app(
             razon_default=ap.RAZON_DEFAULT,
             ubicacion_default=ap.UBICACION_DEFAULT,
             pie_default=ap.PIE_DEFAULT,
+            tsa_default=sellado.TSA_DEFECTO,
         )
 
     @app.post("/documento")
@@ -134,6 +135,9 @@ def crear_app(
         pie: str = Form(ap.PIE_DEFAULT),
         modo_fecha: str = Form("sistema"),
         fecha: str = Form(""),
+        tsa: str = Form(""),
+        posicion_qr: str = Form(ap.POSICION_QR_DEFAULT),
+        huso_minutos: int = Form(None),
         visible: bool = Form(True),
     ):
         carpeta = _ruta_trabajo(sesion)
@@ -141,12 +145,25 @@ def crear_app(
         if not ruta_p12.is_file():
             raise HTTPException(status_code=400, detail=f"No encuentro {p12}")
 
+        sellador = None
+        if tsa.strip():
+            from pyhanko.sign.timestamps import HTTPTimeStamper
+
+            sellador = HTTPTimeStamper(tsa.strip())
+            # Con sello de la autoridad, la hora la pone ella: el modo manual
+            # dejaría de tener sentido y sería confuso mostrarlos juntos.
+            modo_fecha = "tsa"
+
         try:
             firmante, datos = certificados.cargar(ruta_p12, clave)
             marca = reloj.resolver(
                 modo=modo_fecha,
                 fecha_manual=fecha or None,
                 estado_dir=dir_estado,
+                # El contenedor casi siempre corre en UTC; sin el desfase del
+                # navegador, la hora que escribe el operador se grabaría
+                # corrida cinco horas.
+                huso_minutos=huso_minutos,
             )
             nombre = (carpeta / "nombre.txt").read_text().strip() or "documento.pdf"
             salida = Path(dir_salida) / f"{Path(nombre).stem}_firmado.pdf"
@@ -166,9 +183,15 @@ def crear_app(
                 razon=razon,
                 ubicacion=ubicacion,
                 pie=pie,
+                posicion_qr=posicion_qr,
                 visible=visible,
+                timestamper=sellador,
             )
         except FirmaError as exc:
+            raise HTTPException(
+                status_code=400, detail=_mensaje_de_error(exc, bool(sellador))
+            ) from exc
+        except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             clave = ""  # no queda en el marco de la función más de lo necesario
@@ -183,6 +206,32 @@ def crear_app(
         if not destino.is_file():
             raise HTTPException(status_code=404, detail="No encuentro ese archivo")
         return FileResponse(destino, media_type="application/pdf", filename=destino.name)
+
+    def _mensaje_de_error(exc: Exception, con_tsa: bool) -> str:
+        """Si falló por la autoridad de sellado, decirlo con la salida a mano."""
+        texto = str(exc)
+        pistas = ("connection", "timed out", "resolve", "unreachable", "tsa",
+                  "timestamp", "temporary failure", "name or service")
+        if con_tsa and any(p in texto.lower() for p in pistas):
+            return (
+                f"No pude contactar la autoridad de sellado. {texto} — Puedes "
+                f"firmar ahora sin sello (deja el campo vacío) y agregárselo "
+                f"después con «Sellar pendientes»."
+            )
+        return texto
+
+    @app.post("/sellar")
+    def sellar_pendientes(tsa: str = Form("")):
+        url = tsa.strip() or sellado.TSA_DEFECTO
+        resultados = sellado.sellar_pendientes(dir_estado, url_tsa=url)
+        return JSONResponse(
+            {
+                "tsa": url,
+                "resultados": resultados,
+                "sellados": len([r for r in resultados if not r.get("error")]),
+                "fallidos": len([r for r in resultados if r.get("error")]),
+            }
+        )
 
     @app.get("/estado")
     def estado_general():

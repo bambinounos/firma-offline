@@ -71,16 +71,34 @@ def test_descomponer_lee_un_qr_real_de_firmaec():
 
 
 def test_texto_visible_replica_el_de_firmaec():
+    """Orden y redacción tomados de un PDF firmado con FirmaEC 5.1.0.
+
+    La leyenda va ARRIBA y dice "en FirmaEC." con punto. La versión 4.2.0 de la
+    librería lo tenía al revés, así que mirar sólo el JAR no alcanzaba.
+    """
     assert ap.texto_visible("ANA LOPEZ").splitlines() == [
+        "Validar únicamente en FirmaEC.",
         "Firmado electrónicamente por:",
         "ANA LOPEZ",
-        "Validar únicamente con FirmaEC",
     ]
 
 
 def test_el_pie_es_configurable():
     texto = ap.texto_visible("ANA", pie="Firmado con firma-offline")
-    assert texto.endswith("Firmado con firma-offline")
+    assert texto.startswith("Firmado con firma-offline")
+
+
+@pytest.mark.parametrize(
+    "nombre,esperado",
+    [
+        ("WILSON EDMUNDO MONTERO QUIROZ", ["WILSON EDMUNDO", "MONTERO QUIROZ"]),
+        ("ANA LOPEZ", ["ANA LOPEZ"]),
+        ("", [""]),
+    ],
+)
+def test_el_nombre_se_parte_por_palabras(nombre, esperado):
+    """Cortar por carácter dejaría 'WILSON EDMUND / O MONTERO' — ilegible."""
+    assert ap.partir_nombre(nombre) == esperado
 
 
 # --- tamaño del QR -------------------------------------------------------

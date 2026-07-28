@@ -36,8 +36,18 @@ RECT_DEFAULT = (265, 20, 555, 132)
 
 RAZON_DEFAULT = "Firma electronica de documento"
 UBICACION_DEFAULT = "Ecuador"
-PIE_DEFAULT = "Validar únicamente con FirmaEC"
+
+#: Texto del recuadro, copiado de un PDF firmado con FirmaEC 5.1.0. Ojo con dos
+#: detalles: la leyenda va ARRIBA (no al pie) y dice "en FirmaEC." con punto,
+#: no "con FirmaEC". La versión 4.2.0 de la librería lo tenía al revés, así que
+#: no alcanza con mirar el JAR: hay que mirar lo que produce la versión que usa
+#: el operador.
+PIE_DEFAULT = "Validar únicamente en FirmaEC."
 ENCABEZADO = "Firmado electrónicamente por:"
+
+#: El nombre del firmante va en negrita y al doble de tamaño que las dos líneas
+#: de arriba. Es lo que más se nota al comparar los dos recuadros.
+PROPORCION_NOMBRE = 2.0
 
 #: Milímetros por módulo, medido contra el firmador oficial. FirmaEC dibuja un
 #: QR de 90 pt SIN zona de silencio (`MARGIN = 0` en las opciones de zxing), así
@@ -135,8 +145,30 @@ def descomponer_payload_qr(payload: str) -> dict:
 
 
 def texto_visible(firmante: str, pie: str = PIE_DEFAULT) -> str:
-    """El texto del recuadro, con los mismos saltos de línea que FirmaEC."""
-    return f"{ENCABEZADO}\n{firmante}\n{pie}"
+    """El texto del recuadro, en el mismo orden que FirmaEC 5.1.0."""
+    return f"{pie}\n{ENCABEZADO}\n{firmante}"
+
+
+def partir_nombre(nombre: str, maximo: int = 15) -> list[str]:
+    """Parte el nombre en líneas por palabras, como hace el firmador oficial.
+
+    Se corta por palabra y no por carácter: "WILSON EDMUNDO / MONTERO QUIROZ"
+    se lee; "WILSON EDMUND / O MONTERO QUI" no.
+    """
+    palabras = (nombre or "").split()
+    if not palabras:
+        return [""]
+    lineas, actual = [], ""
+    for palabra in palabras:
+        candidato = f"{actual} {palabra}".strip()
+        if actual and len(candidato) > maximo:
+            lineas.append(actual)
+            actual = palabra
+        else:
+            actual = candidato
+    if actual:
+        lineas.append(actual)
+    return lineas
 
 
 def parsear_rect(texto: str | None) -> tuple[int, int, int, int]:
@@ -222,11 +254,28 @@ def evaluar_legibilidad_qr(payload: str, lado_pt: float) -> dict:
     }
 
 
-def calcular_lado_qr(payload: str, rect: tuple[int, int, int, int]) -> float:
-    """Cuánto QR entra en el recuadro, sin pasarse del tamaño necesario."""
-    alto_disponible = (rect[3] - rect[1]) - 2 * (BORDE + SEPARACION)
-    ancho_disponible = (rect[2] - rect[0]) - 2 * (BORDE + SEPARACION)
-    return max(1.0, min(alto_disponible, ancho_disponible, lado_qr_ideal(payload)))
+def calcular_lado_qr(
+    payload: str,
+    rect: tuple[int, int, int, int],
+    posicion_qr: str = "izquierda",
+) -> float:
+    """Cuánto QR entra en el recuadro, sin pasarse del tamaño necesario.
+
+    La orientación cambia el lado que aprieta: con el QR al costado el límite es
+    el alto del recuadro, y con el QR arriba o abajo pasa a serlo el ancho
+    disponible menos lo que ocupa el texto.
+    """
+    alto = (rect[3] - rect[1]) - 2 * (BORDE + SEPARACION)
+    ancho = (rect[2] - rect[0]) - 2 * (BORDE + SEPARACION)
+    if posicion_qr in ("arriba", "abajo"):
+        # Apilado: el QR comparte el alto con el texto, así que se le reserva
+        # sitio a las tres líneas del bloque.
+        alto = alto - _ALTO_TEXTO_ESTIMADO
+    return max(1.0, min(alto, ancho, lado_qr_ideal(payload)))
+
+
+#: Alto aproximado de las tres líneas del bloque de texto, en puntos.
+_ALTO_TEXTO_ESTIMADO = 34
 
 
 def _clases_sello():
@@ -238,9 +287,68 @@ def _clases_sello():
     """
     import qrcode
     from pyhanko.pdf_utils.images import PdfImage
+    from pyhanko.pdf_utils.layout import BoxConstraints
+    from pyhanko.pdf_utils.text import TextBox
     from pyhanko.stamp import QRStamp, QRStampStyle
 
+    class _CajaCompuesta:
+        """Lo mínimo que TextStamp necesita saber del bloque de texto."""
+
+        def __init__(self, ancho, alto):
+            self.box = BoxConstraints(width=ancho, height=alto)
+
     class SelloQrFirmaEc(QRStamp):
+        def _text_layout(self):
+            """Dibuja el bloque con dos tipografías, como el firmador oficial.
+
+            FirmaEC 5.1.0 pone la leyenda y el "Firmado electrónicamente por:"
+            en Courier normal chico, y debajo el nombre en Courier negrita al
+            doble de tamaño. pyHanko sólo sabe usar una fuente por caja de
+            texto, así que se arman dos cajas y se apilan: la del nombre queda
+            abajo, y la de las dos líneas se desplaza por encima.
+            """
+            estilo = self.style
+            params = self.get_default_text_params()
+            params.update(self.text_params or {})
+
+            arriba = TextBox(
+                estilo.text_box_style,
+                writer=self.writer,
+                resources=self.resources,
+                box=None,
+                font_name="F1",
+            )
+            arriba.content = "\n".join(
+                [params.get("pie", ""), params.get("encabezado", "")]
+            )
+            comandos_arriba = arriba.render()
+
+            nombre = TextBox(
+                estilo.estilo_nombre,
+                writer=self.writer,
+                resources=self.resources,
+                box=None,
+                font_name="F2",
+            )
+            nombre.content = "\n".join(params.get("lineas_nombre") or [""])
+            comandos_nombre = nombre.render()
+
+            alto = arriba.box.height + nombre.box.height
+            ancho = max(arriba.box.width, nombre.box.width)
+            self.text_box = _CajaCompuesta(ancho, alto)
+
+            # El origen de cada caja es su esquina inferior izquierda, así que
+            # para poner las dos líneas arriba hay que subirlas la altura del
+            # nombre.
+            return b" ".join(
+                [
+                    b"q 1 0 0 1 0 %g cm" % nombre.box.height,
+                    comandos_arriba,
+                    b"Q",
+                    comandos_nombre,
+                ]
+            )
+
         def _qr_xobject(self):
             """Dibuja el QR como imagen, igual que FirmaEC.
 
@@ -272,7 +380,13 @@ def _clases_sello():
             )
             return self.writer.add_object(contenido.as_form_xobject()), pil.width
 
+    import dataclasses
+
+    @dataclasses.dataclass(frozen=True)
     class EstiloQrFirmaEc(QRStampStyle):
+        #: Tipografía y tamaño del nombre del firmante.
+        estilo_nombre: object = None
+
         def create_stamp(self, writer, box, text_params):
             url = text_params.pop("url", None)
             if url is None:
@@ -286,17 +400,58 @@ def _clases_sello():
     return EstiloQrFirmaEc
 
 
-def estilo_qr(pie: str = PIE_DEFAULT, tamano_qr: float | None = None):
-    """Construye el estilo de sello equivalente al de FirmaEC.
+#: Dónde va el QR respecto del texto dentro del recuadro. FirmaEC lo pone
+#: siempre a la izquierda; acá se puede elegir porque según el documento
+#: conviene una disposición u otra (por ejemplo, apaisada al pie de una tabla).
+POSICIONES_QR = ("izquierda", "derecha", "arriba", "abajo")
+POSICION_QR_DEFAULT = "izquierda"
 
-    pyHanko usa Courier como tipografía por defecto, que es la misma que carga
-    la librería oficial, así que no hace falta empotrar fuentes.
-    """
+
+def _a_posicion_qr(nombre: str):
     from pyhanko.stamp import QRPosition
 
+    equivalencias = {
+        "izquierda": QRPosition.LEFT_OF_TEXT,
+        "derecha": QRPosition.RIGHT_OF_TEXT,
+        "arriba": QRPosition.ABOVE_TEXT,
+        "abajo": QRPosition.BELOW_TEXT,
+    }
+    if nombre not in equivalencias:
+        raise ValueError(
+            f"Posición de QR desconocida: '{nombre}'. "
+            f"Opciones: {', '.join(POSICIONES_QR)}."
+        )
+    return equivalencias[nombre]
+
+
+#: Cuerpo de las dos líneas chicas del recuadro, en puntos.
+TAMANO_TEXTO = 7
+
+
+def estilo_qr(
+    pie: str = PIE_DEFAULT,
+    tamano_qr: float | None = None,
+    posicion_qr: str = POSICION_QR_DEFAULT,
+):
+    """Construye el estilo de sello equivalente al de FirmaEC.
+
+    Courier normal para las dos líneas de arriba y Courier negrita, al doble de
+    cuerpo, para el nombre: es la proporción que usa el firmador oficial. Son
+    tipografías estándar del PDF, así que no hace falta empotrar ningún archivo.
+    """
+    from pyhanko.pdf_utils.font.basic import COURIER_META, SimpleFontEngineFactory
+    from pyhanko.pdf_utils.text import TextBoxStyle
+
+    negrita = SimpleFontEngineFactory("Courier-Bold", 0.6, COURIER_META)
     return _clases_sello()(
-        stamp_text=f"{ENCABEZADO}\n%(firmante)s\n%(pie)s",
-        qr_position=QRPosition.LEFT_OF_TEXT,
+        # El texto real lo compone el sello; esta plantilla queda como
+        # descripción del bloque y para que el estilo siga siendo válido.
+        stamp_text="%(pie)s\n%(encabezado)s\n%(firmante)s",
+        text_box_style=TextBoxStyle(font_size=TAMANO_TEXTO),
+        estilo_nombre=TextBoxStyle(
+            font=negrita, font_size=int(TAMANO_TEXTO * PROPORCION_NOMBRE)
+        ),
+        qr_position=_a_posicion_qr(posicion_qr),
         qr_inner_size=int(tamano_qr) if tamano_qr else None,
         border_width=BORDE,
         innsep=SEPARACION,
@@ -305,4 +460,10 @@ def estilo_qr(pie: str = PIE_DEFAULT, tamano_qr: float | None = None):
 
 def params_apariencia(firmante: str, payload_qr: str, pie: str = PIE_DEFAULT) -> dict:
     """Parámetros que consume el estilo. pyHanko toma 'url' como contenido del QR."""
-    return {"url": payload_qr, "firmante": firmante, "pie": pie}
+    return {
+        "url": payload_qr,
+        "firmante": firmante,
+        "pie": pie,
+        "encabezado": ENCABEZADO,
+        "lineas_nombre": partir_nombre(firmante),
+    }

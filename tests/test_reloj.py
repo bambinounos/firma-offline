@@ -105,3 +105,29 @@ def test_la_ultima_hora_vista_no_retrocede(tmp_path):
 
 def test_sin_directorio_de_estado_igual_funciona():
     assert reloj.resolver(estado_dir=None).momento is not None
+
+
+def test_la_fecha_declarada_usa_el_huso_del_operador(tmp_path):
+    """El caso que corrompió una firma real: el operador escribe 14:45 de su
+    reloj, el contenedor corre en UTC, y sin el desfase del navegador la firma
+    queda grabada cinco horas corrida."""
+    marca = reloj.resolver(
+        "manual", "2026-07-14 14:45:00", estado_dir=tmp_path, huso_minutos=-300
+    )
+    assert marca.momento.utcoffset() == timedelta(hours=-5)
+    assert marca.momento.hour == 14
+    assert marca.momento.astimezone(timezone.utc).hour == 19
+
+
+def test_una_fecha_con_huso_explicito_manda_sobre_el_del_navegador(tmp_path):
+    marca = reloj.resolver(
+        "manual", "2026-07-14T14:45:00+02:00", estado_dir=tmp_path, huso_minutos=-300
+    )
+    assert marca.momento.utcoffset() == timedelta(hours=2)
+
+
+def test_la_fecha_manual_admite_segundos(tmp_path):
+    marca = reloj.resolver("manual", "2026-07-28 21:47:33", estado_dir=tmp_path)
+    assert (marca.momento.hour, marca.momento.minute, marca.momento.second) == (
+        21, 47, 33,
+    )

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import RelojError
@@ -89,8 +89,18 @@ def ahora() -> datetime:
     return datetime.now().astimezone()
 
 
-def parsear_fecha(texto: str) -> datetime:
-    """Interpreta una fecha ISO-8601. Sin zona, se asume la del equipo."""
+def parsear_fecha(texto: str, huso_minutos: int | None = None) -> datetime:
+    """Interpreta una fecha ISO-8601.
+
+    Si la fecha no trae zona horaria hay que decidir cuál es, y esa decisión
+    importa: el operador escribe la hora de su reloj de pared. Cuando el
+    programa corre en un contenedor —que casi siempre está en UTC— asumir "la
+    zona del equipo" desplaza la hora cinco horas sin que nadie lo note.
+
+    Por eso `huso_minutos` permite indicar el desfase real del operador (lo que
+    devuelve el navegador). Sin ese dato se usa la zona del equipo, que es lo
+    correcto para el uso directo desde la terminal.
+    """
     if not texto or not texto.strip():
         raise RelojError("La fecha indicada está vacía.")
     crudo = texto.strip().replace("Z", "+00:00")
@@ -98,11 +108,16 @@ def parsear_fecha(texto: str) -> datetime:
         momento = datetime.fromisoformat(crudo)
     except ValueError as exc:
         raise RelojError(
-            f"No entiendo la fecha '{texto}'. Usa formato ISO-8601, "
-            f"por ejemplo 2026-07-28T09:15:00-05:00 o 2026-07-28 09:15."
+            f"No entiendo la fecha '{texto}'. Usa formato de 24 horas, "
+            f"por ejemplo 2026-07-28 09:15:00 o 2026-07-28T09:15:00-05:00."
         ) from exc
     if momento.tzinfo is None:
-        momento = momento.astimezone()
+        if huso_minutos is not None:
+            momento = momento.replace(
+                tzinfo=timezone(timedelta(minutes=huso_minutos))
+            )
+        else:
+            momento = momento.astimezone()
     return momento
 
 
@@ -159,6 +174,7 @@ def resolver(
     modo: str = MODO_SISTEMA,
     fecha_manual: str | datetime | None = None,
     estado_dir: str | Path | None = None,
+    huso_minutos: int | None = None,
 ) -> Marca:
     """Devuelve la marca de tiempo a usar, con sus advertencias.
 
@@ -192,7 +208,7 @@ def resolver(
         momento = (
             fecha_manual
             if isinstance(fecha_manual, datetime)
-            else parsear_fecha(fecha_manual)
+            else parsear_fecha(fecha_manual, huso_minutos=huso_minutos)
         )
         if momento.tzinfo is None:
             momento = momento.astimezone()

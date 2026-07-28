@@ -17,6 +17,7 @@ def pagina(
     razon_default: str,
     ubicacion_default: str,
     pie_default: str,
+    tsa_default: str = "",
 ) -> str:
     opciones = "".join(
         f'<option value="{html.escape(n)}">{html.escape(n)}</option>'
@@ -26,10 +27,13 @@ def pagina(
         opciones = '<option value="">(no hay .p12 en la carpeta certificados/)</option>'
 
     aviso_pendientes = (
-        f'<p class="nota">{pendientes} documento(s) esperando sello de tiempo. '
-        f"Con internet: <code>python main.py sellar --pendientes</code></p>"
+        f'<div class="aviso" id="bloque-pendientes">'
+        f'<strong id="cuenta-pendientes">{pendientes}</strong> documento(s) '
+        f"firmados sin sello de tiempo. "
+        f'<button type="button" id="sellar" class="chico">Sellar pendientes</button>'
+        f'<div id="resultado-sello"></div></div>'
         if pendientes
-        else ""
+        else '<div id="bloque-pendientes" class="oculto"></div>'
     )
 
     return f"""<!doctype html>
@@ -54,6 +58,8 @@ def pagina(
   button {{ background: #1a56db; color: #fff; border: 0; cursor: pointer;
             font-weight: 600; padding: .7rem; margin-top: 1rem; }}
   button:disabled {{ background: #999; cursor: not-allowed; }}
+  button.chico {{ width: auto; padding: .35rem .7rem; font-size: .85rem;
+                  margin-top: .5rem; }}
   .hoja {{ position: relative; display: inline-block; border: 1px solid #bbb;
            touch-action: none; user-select: none; }}
   .hoja img {{ display: block; max-width: 100%; }}
@@ -91,12 +97,35 @@ def pagina(
       <input type="password" id="clave" autocomplete="off"
              placeholder="no se guarda en ningún lado">
 
-      <label for="modo">4. Fecha de la firma</label>
+      <label for="qrpos">4. Posición del QR en el recuadro</label>
+      <select id="qrpos">
+        <option value="izquierda">A la izquierda del texto (como FirmaEC)</option>
+        <option value="derecha">A la derecha del texto</option>
+        <option value="arriba">Arriba del texto</option>
+        <option value="abajo">Abajo del texto</option>
+      </select>
+
+      <label for="tsa">5. Sello de tiempo (autoridad RFC-3161)</label>
+      <input type="text" id="tsa" value="{html.escape(tsa_default)}"
+             placeholder="https://freetsa.org/tsr — vacío para firmar sin sello">
+      <p class="nota">El sello es lo único que le prueba a un tercero
+      <em>cuándo</em> firmaste, y para conseguirlo hace falta internet. Si lo
+      dejas vacío, el documento queda en la cola y puedes sellarlo después sin
+      volver a firmar.</p>
+
+      <label for="modo">6. Fecha de la firma</label>
       <select id="modo">
         <option value="sistema">Reloj del equipo</option>
         <option value="manual">La declaro yo</option>
       </select>
-      <input type="datetime-local" id="fecha" class="oculto">
+      <div id="caja-fecha" class="oculto">
+        <input type="text" id="fecha" inputmode="numeric"
+               placeholder="AAAA-MM-DD HH:MM:SS (24 horas)"
+               pattern="\\d{{4}}-\\d{{2}}-\\d{{2}}[ T]\\d{{2}}:\\d{{2}}(:\\d{{2}})?">
+        <button type="button" id="ahora" class="chico">Poner la hora actual</button>
+        <p class="nota">Formato de 24 horas, con segundos. Queda registrada como
+        fecha <strong>declarada por ti</strong>, no como sello de tiempo.</p>
+      </div>
 
       <details>
         <summary style="margin-top:1rem;cursor:pointer">Más opciones</summary>
@@ -145,8 +174,43 @@ $("archivo").addEventListener("change", async (ev) => {{
 
 $("pagina").addEventListener("change", cargarPagina);
 $("modo").addEventListener("change", () => {{
-  $("fecha").classList.toggle("oculto", $("modo").value !== "manual");
+  $("caja-fecha").classList.toggle("oculto", $("modo").value !== "manual");
 }});
+
+// La fecha se escribe a mano en 24 horas con segundos. Se evita
+// <input type="datetime-local"> a propósito: muestra 12 o 24 horas según el
+// idioma del navegador y omite los segundos salvo que se le pidan, así que el
+// operador no sabría qué está escribiendo.
+function dosDigitos(n) {{ return String(n).padStart(2, "0"); }}
+$("ahora").addEventListener("click", () => {{
+  const d = new Date();
+  $("fecha").value = `${{d.getFullYear()}}-${{dosDigitos(d.getMonth() + 1)}}-` +
+    `${{dosDigitos(d.getDate())}} ${{dosDigitos(d.getHours())}}:` +
+    `${{dosDigitos(d.getMinutes())}}:${{dosDigitos(d.getSeconds())}}`;
+}});
+
+$("sellar")?.addEventListener("click", sellarPendientes);
+
+async function sellarPendientes() {{
+  const boton = $("sellar");
+  boton.disabled = true; boton.textContent = "Sellando…";
+  const cuerpo = new FormData();
+  cuerpo.append("tsa", $("tsa").value);
+  try {{
+    const r = await fetch("/sellar", {{ method: "POST", body: cuerpo }});
+    const d = await r.json();
+    let texto = `<div class="aviso ${{d.fallidos ? "" : "ok"}}">` +
+      `Sellados ${{d.sellados}}, sin sellar ${{d.fallidos}}.</div>`;
+    for (const item of d.resultados || []) {{
+      if (item.error) texto += `<div class="aviso error">${{item.error}}</div>`;
+    }}
+    $("resultado-sello").innerHTML = texto;
+    $("cuenta-pendientes").textContent = d.fallidos;
+    if (!d.fallidos) $("bloque-pendientes").classList.add("oculto");
+  }} finally {{
+    boton.disabled = false; boton.textContent = "Sellar pendientes";
+  }}
+}}
 
 function cargarPagina() {{
   sel = null; $("marco").style.display = "none";
@@ -216,6 +280,11 @@ $("firmar").addEventListener("click", async () => {{
   cuerpo.append("pie", $("pie").value);
   cuerpo.append("modo_fecha", $("modo").value);
   cuerpo.append("fecha", $("fecha").value || "");
+  cuerpo.append("tsa", $("tsa").value);
+  cuerpo.append("posicion_qr", $("qrpos").value);
+  // Desfase de TU reloj, no el del servidor: el contenedor corre en UTC y sin
+  // esto la hora declarada se grabaría corrida.
+  cuerpo.append("huso_minutos", -new Date().getTimezoneOffset());
 
   try {{
     const resp = await fetch(`/documento/${{sesion}}/firmar`, {{ method: "POST", body: cuerpo }});

@@ -191,6 +191,7 @@ def cmd_firmar(args) -> int:
         pie=args.pie,
         extra_qr=args.extra_qr or "",
         visible=not args.invisible,
+        posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
         timestamper=_construir_timestamper(args),
     )
     sellado.anotar_pendiente(DIR_ESTADO, resultado)
@@ -229,6 +230,7 @@ def cmd_firmar_lote(args) -> int:
         pie=args.pie,
         extra_qr=args.extra_qr or "",
         visible=not args.invisible,
+        posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
         timestamper=_construir_timestamper(args),
     )
     for item in resultados:
@@ -553,6 +555,10 @@ def _agregar_opciones_firma(p: argparse.ArgumentParser) -> None:
     p.add_argument("--pie", default=None, help="Última línea del recuadro visible")
     p.add_argument("--extra-qr", dest="extra_qr", default="",
                    help="Texto adicional al final del contenido del QR")
+    p.add_argument("--qr-pos", dest="qr_pos", default=None,
+                   choices=["izquierda", "derecha", "arriba", "abajo"],
+                   help="Dónde va el QR respecto del texto (default izquierda, "
+                        "como FirmaEC)")
     p.add_argument("--invisible", action="store_true",
                    help="Firma sin recuadro visible")
     p.add_argument("--fecha", default=None,
