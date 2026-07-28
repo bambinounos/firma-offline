@@ -78,7 +78,8 @@ def crear_app(
             razon_default=ap.RAZON_DEFAULT,
             ubicacion_default=ap.UBICACION_DEFAULT,
             pie_default=ap.PIE_DEFAULT,
-            tsa_default=sellado.TSA_DEFECTO,
+            tsa_default=sellado.configuracion_tsa(dir_estado)["url"],
+            tsa_usuario_default=sellado.configuracion_tsa(dir_estado)["usuario"],
         )
 
     @app.post("/documento")
@@ -136,6 +137,8 @@ def crear_app(
         modo_fecha: str = Form("sistema"),
         fecha: str = Form(""),
         tsa: str = Form(""),
+        tsa_usuario: str = Form(""),
+        tsa_clave: str = Form(""),
         posicion_qr: str = Form(ap.POSICION_QR_DEFAULT),
         huso_minutos: int = Form(None),
         visible: bool = Form(True),
@@ -147,9 +150,12 @@ def crear_app(
 
         sellador = None
         if tsa.strip():
-            from pyhanko.sign.timestamps import HTTPTimeStamper
-
-            sellador = HTTPTimeStamper(tsa.strip())
+            ajustes = sellado.configuracion_tsa(dir_estado)
+            sellador = sellado.construir_sellador(
+                tsa.strip(),
+                tsa_usuario or ajustes["usuario"],
+                tsa_clave or ajustes["clave"],
+            )
             # Con sello de la autoridad, la hora la pone ella: el modo manual
             # dejaría de tener sentido y sería confuso mostrarlos juntos.
             modo_fecha = "tsa"
@@ -221,9 +227,28 @@ def crear_app(
         return texto
 
     @app.post("/sellar")
-    def sellar_pendientes(tsa: str = Form("")):
-        url = tsa.strip() or sellado.TSA_DEFECTO
-        resultados = sellado.sellar_pendientes(dir_estado, url_tsa=url)
+    def sellar_pendientes(
+        tsa: str = Form(""),
+        tsa_usuario: str = Form(""),
+        tsa_clave: str = Form(""),
+    ):
+        ajustes = sellado.configuracion_tsa(dir_estado)
+        url = tsa.strip() or ajustes["url"]
+        if not url:
+            raise HTTPException(
+                status_code=400,
+                detail="No hay autoridad de sellado configurada. Escribe su "
+                       "dirección en el campo de sello de tiempo.",
+            )
+        # Se recuerda la dirección y el usuario para no reescribirlos; la clave
+        # no se guarda nunca.
+        sellado.configurar_tsa(dir_estado, url, tsa_usuario or ajustes["usuario"])
+        resultados = sellado.sellar_pendientes(
+            dir_estado,
+            url_tsa=url,
+            usuario=tsa_usuario or ajustes["usuario"],
+            clave=tsa_clave or ajustes["clave"],
+        )
         return JSONResponse(
             {
                 "tsa": url,

@@ -18,6 +18,7 @@ def pagina(
     ubicacion_default: str,
     pie_default: str,
     tsa_default: str = "",
+    tsa_usuario_default: str = "",
 ) -> str:
     opciones = "".join(
         f'<option value="{html.escape(n)}">{html.escape(n)}</option>'
@@ -107,11 +108,17 @@ def pagina(
 
       <label for="tsa">5. Sello de tiempo (autoridad RFC-3161)</label>
       <input type="text" id="tsa" value="{html.escape(tsa_default)}"
-             placeholder="https://freetsa.org/tsr — vacío para firmar sin sello">
+             placeholder="dirección que te dio tu certificadora — vacío para firmar sin sello">
+      <input type="text" id="tsauser" value="{html.escape(tsa_usuario_default)}"
+             placeholder="usuario de la autoridad (si lo pide)" autocomplete="off">
+      <input type="password" id="tsapass" placeholder="clave de la autoridad (no se guarda)"
+             autocomplete="off">
       <p class="nota">El sello es lo único que le prueba a un tercero
-      <em>cuándo</em> firmaste, y para conseguirlo hace falta internet. Si lo
-      dejas vacío, el documento queda en la cola y puedes sellarlo después sin
-      volver a firmar.</p>
+      <em>cuándo</em> firmaste, y para conseguirlo hace falta internet. Las
+      autoridades acreditadas (Uanataca, Security Data, ANF) entregan la
+      dirección, el usuario y la clave al contratar el paquete de sellos: no
+      tienen una dirección pública. Si dejas el campo vacío, el documento queda
+      en la cola y puedes sellarlo después sin volver a firmar.</p>
 
       <label for="modo">6. Fecha de la firma</label>
       <select id="modo">
@@ -196,6 +203,8 @@ async function sellarPendientes() {{
   boton.disabled = true; boton.textContent = "Sellando…";
   const cuerpo = new FormData();
   cuerpo.append("tsa", $("tsa").value);
+  cuerpo.append("tsa_usuario", $("tsauser").value);
+  cuerpo.append("tsa_clave", $("tsapass").value);
   try {{
     const r = await fetch("/sellar", {{ method: "POST", body: cuerpo }});
     const d = await r.json();
@@ -281,6 +290,8 @@ $("firmar").addEventListener("click", async () => {{
   cuerpo.append("modo_fecha", $("modo").value);
   cuerpo.append("fecha", $("fecha").value || "");
   cuerpo.append("tsa", $("tsa").value);
+  cuerpo.append("tsa_usuario", $("tsauser").value);
+  cuerpo.append("tsa_clave", $("tsapass").value);
   cuerpo.append("posicion_qr", $("qrpos").value);
   // Desfase de TU reloj, no el del servidor: el contenedor corre en UTC y sin
   // esto la hora declarada se grabaría corrida.

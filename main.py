@@ -98,13 +98,26 @@ def _resolver_marca(args):
 
 
 def _construir_timestamper(args):
-    """Sellador RFC-3161 sólo si el operador lo pidió explícitamente."""
-    url = getattr(args, "tsa", None)
-    if not url:
-        return None
-    from pyhanko.sign.timestamps import HTTPTimeStamper
+    """Sellador RFC-3161 sólo si el operador lo pidió explícitamente.
 
-    return HTTPTimeStamper(url)
+    Con `--tsa` sin valor se usa la autoridad ya configurada, que es el caso
+    normal: la dirección y el usuario se guardan una vez con `tsa-configurar`.
+    """
+    from firma_offline import sellado
+
+    if getattr(args, "tsa", None) is None:
+        return None
+    ajustes = sellado.configuracion_tsa(DIR_ESTADO)
+    url = (args.tsa or "").strip() or ajustes["url"]
+    if not url:
+        raise SelloError(
+            "Pediste sello de tiempo pero no hay ninguna autoridad configurada. "
+            "Corre `python main.py tsa-configurar --url ... --usuario ...`, o "
+            "pasa la dirección con --tsa https://..."
+        )
+    usuario = getattr(args, "tsa_usuario", None) or ajustes["usuario"]
+    clave = getattr(args, "tsa_clave", None) or ajustes["clave"]
+    return sellado.construir_sellador(url, usuario, clave)
 
 
 def _emitir(resultado, args, encabezado: str = "") -> None:
@@ -293,7 +306,11 @@ def cmd_sellar(args) -> int:
 
     if args.pendientes:
         resultados = sellado.sellar_pendientes(
-            DIR_ESTADO, url_tsa=args.tsa or sellado.TSA_DEFECTO, limite=args.limite
+            DIR_ESTADO,
+            url_tsa=args.tsa or "",
+            limite=args.limite,
+            usuario=args.tsa_usuario or "",
+            clave=args.tsa_clave or "",
         )
         if not resultados:
             print("No hay documentos esperando sello.")
@@ -313,8 +330,13 @@ def cmd_sellar(args) -> int:
     if not args.pdf:
         print("Indica un PDF a sellar, o usa --pendientes.", file=sys.stderr)
         return SALIDA_ARCHIVO
+    ajustes = sellado.configuracion_tsa(DIR_ESTADO)
     resultado = sellado.sellar(
-        args.pdf, url_tsa=args.tsa or sellado.TSA_DEFECTO, salida=args.salida
+        args.pdf,
+        url_tsa=args.tsa or ajustes["url"],
+        salida=args.salida,
+        usuario=args.tsa_usuario or ajustes["usuario"],
+        clave=args.tsa_clave or ajustes["clave"],
     )
     sellado.quitar_de_cola(DIR_ESTADO, resultado["archivo"])
     _emitir(resultado, args, "Sello de tiempo agregado:")
@@ -493,6 +515,37 @@ def cmd_descifrar(args) -> int:
     return SALIDA_OK
 
 
+def cmd_tsa_configurar(args) -> int:
+    from firma_offline import sellado
+
+    if args.mostrar:
+        ajustes = sellado.configuracion_tsa(DIR_ESTADO)
+        resultado = {
+            "url": ajustes["url"] or "(sin configurar)",
+            "usuario": ajustes["usuario"] or "(sin usuario)",
+            "clave_en_entorno": bool(ajustes["clave"]),
+        }
+        _emitir(resultado, args, "Autoridad de sellado:")
+        if not args.json:
+            print(f"    URL:     {resultado['url']}")
+            print(f"    Usuario: {resultado['usuario']}")
+            print(f"    Clave:   "
+                  f"{'tomada de FIRMA_TSA_CLAVE' if resultado['clave_en_entorno'] else 'se pide al usar'}")
+        return SALIDA_OK
+
+    if not args.url:
+        print("Indica --url, o usa --mostrar para ver lo configurado.",
+              file=sys.stderr)
+        return SALIDA_SELLO
+    datos = sellado.configurar_tsa(DIR_ESTADO, args.url, args.usuario or "")
+    datos["nota"] = ("La clave no se guarda: pásala con --tsa-clave o exporta "
+                     "FIRMA_TSA_CLAVE.")
+    _emitir(datos, args, "Autoridad de sellado configurada:")
+    if not args.json:
+        print(f"    {datos['nota']}")
+    return SALIDA_OK
+
+
 def cmd_web(args) -> int:
     import uvicorn
 
@@ -565,7 +618,12 @@ def _agregar_opciones_firma(p: argparse.ArgumentParser) -> None:
                    help="Fecha declarada por el operador (ISO-8601). Se escribe en "
                         "los atributos firmados y queda marcada como declarada.")
     p.add_argument("--tsa", nargs="?", const="", default=None,
-                   help="URL de la autoridad de sellado RFC-3161 (requiere internet)")
+                   help="Sellar con la autoridad RFC-3161. Sin valor usa la "
+                        "configurada con `tsa-configurar`.")
+    p.add_argument("--tsa-usuario", dest="tsa_usuario", default=None,
+                   help="Usuario de la autoridad de sellado, si lo pide")
+    p.add_argument("--tsa-clave", dest="tsa_clave", default=None,
+                   help="Clave de la autoridad de sellado, si la pide")
     p.add_argument("--json", action="store_true", help="Salida en JSON")
 
 
@@ -614,6 +672,10 @@ def construir_parser() -> argparse.ArgumentParser:
     p.add_argument("--limite", type=int, default=None,
                    help="Cuántos documentos de la cola procesar")
     p.add_argument("--tsa", default=None, help="URL de la autoridad de sellado")
+    p.add_argument("--tsa-usuario", dest="tsa_usuario", default=None,
+                   help="Usuario de la autoridad, si lo pide")
+    p.add_argument("--tsa-clave", dest="tsa_clave", default=None,
+                   help="Clave de la autoridad, si la pide")
     p.add_argument("-o", "--salida", default=None,
                    help="PDF de salida (por defecto, se anexa al mismo)")
     p.add_argument("--json", action="store_true", help="Salida en JSON")
@@ -671,6 +733,13 @@ def construir_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--salida", default=None, help="Archivo de salida")
     p.add_argument("--json", action="store_true", help="Salida en JSON")
 
+    p = sub.add_parser("tsa-configurar",
+                       help="Guardar la autoridad de sellado de tiempo")
+    p.add_argument("--url", default=None, help="Dirección del servicio RFC-3161")
+    p.add_argument("--usuario", default=None, help="Usuario, si la autoridad lo pide")
+    p.add_argument("--mostrar", action="store_true", help="Ver lo configurado")
+    p.add_argument("--json", action="store_true", help="Salida en JSON")
+
     p = sub.add_parser("web", help="Levantar la web local para firmar")
     p.add_argument("--host", default="127.0.0.1",
                    help="Interfaz donde escuchar (por defecto sólo la máquina local)")
@@ -699,6 +768,7 @@ COMANDOS = {
     "extraer": cmd_extraer,
     "cifrar": cmd_cifrar,
     "descifrar": cmd_descifrar,
+    "tsa-configurar": cmd_tsa_configurar,
     "web": cmd_web,
 }
 

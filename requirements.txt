@@ -3,6 +3,10 @@
 pyHanko==0.34.1
 pyhanko-certvalidator==0.30.2
 
+# Cliente HTTP del sellado de tiempo. pyHanko lo importa sólo al pedir el sello,
+# así que sin esto la falta no aparece hasta que hay internet y ya es tarde.
+aiohttp>=3.9
+
 # Criptografía: CMS EnvelopedData para cifrar a un destinatario (PKCS7EnvelopeBuilder)
 # y lectura de certificados.
 cryptography>=46.0

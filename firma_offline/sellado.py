@@ -21,10 +21,70 @@ from pathlib import Path
 from . import ArchivoError, SelloError
 
 ARCHIVO_COLA = "sellos_pendientes.json"
+ARCHIVO_TSA = "tsa.json"
 
-#: Autoridad de sellado por defecto. Es la misma que trae configurada la
-#: librería oficial de FirmaEC, así que no se introduce una dependencia nueva.
-TSA_DEFECTO = "https://freetsa.org/tsr"
+#: Autoridad de sellado de ejemplo, la misma que trae configurada la librería
+#: oficial de FirmaEC. Sirve para probar, pero **no está acreditada en Ecuador**.
+#:
+#: Las autoridades acreditadas —Uanataca, Security Data, ANF— no publican un
+#: endpoint abierto: su declaración de prácticas dice que el acceso va con
+#: credenciales, y la dirección, el usuario y la clave se entregan al contratar
+#: el paquete de sellos. Por eso el programa no trae ninguna cableada: se
+#: configura una vez con `configurar_tsa()` y queda guardada.
+TSA_EJEMPLO = "https://freetsa.org/tsr"
+TSA_DEFECTO = TSA_EJEMPLO  # compatibilidad con el nombre anterior
+
+
+def _ruta_tsa(estado_dir: str | Path) -> Path:
+    return Path(estado_dir) / ARCHIVO_TSA
+
+
+def configuracion_tsa(estado_dir: str | Path) -> dict:
+    """Datos de la autoridad de sellado: variables de entorno o lo guardado.
+
+    La clave nunca se guarda en disco. Puede venir por entorno
+    (`FIRMA_TSA_CLAVE`) o escribirse en cada uso; es el mismo criterio que con
+    la clave del certificado.
+    """
+    import os
+
+    guardado = {}
+    ruta = _ruta_tsa(estado_dir)
+    if ruta.is_file():
+        try:
+            guardado = json.loads(ruta.read_text(encoding="utf-8")) or {}
+        except (ValueError, OSError):
+            guardado = {}
+
+    return {
+        "url": os.environ.get("FIRMA_TSA_URL") or guardado.get("url") or "",
+        "usuario": os.environ.get("FIRMA_TSA_USUARIO") or guardado.get("usuario") or "",
+        "clave": os.environ.get("FIRMA_TSA_CLAVE") or "",
+    }
+
+
+def configurar_tsa(estado_dir: str | Path, url: str, usuario: str = "") -> dict:
+    """Guarda la dirección y el usuario de la autoridad de sellado.
+
+    No guarda la clave: esa se pide cada vez o se inyecta por entorno.
+    """
+    ruta = _ruta_tsa(estado_dir)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    datos = {"url": (url or "").strip(), "usuario": (usuario or "").strip()}
+    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    return datos
+
+
+def construir_sellador(url: str, usuario: str = "", clave: str = ""):
+    """Arma el cliente RFC-3161, con credenciales si la autoridad las pide."""
+    from pyhanko.sign.timestamps import HTTPTimeStamper
+
+    autenticacion = None
+    if usuario:
+        import aiohttp
+
+        autenticacion = aiohttp.BasicAuth(usuario, clave or "")
+    return HTTPTimeStamper(url, auth=autenticacion)
 
 
 def _ruta_cola(estado_dir: str | Path) -> Path:
@@ -90,9 +150,11 @@ def quitar_de_cola(estado_dir: str | Path, archivo: str) -> None:
 
 def sellar(
     ruta_pdf: str | Path,
-    url_tsa: str = TSA_DEFECTO,
+    url_tsa: str = TSA_EJEMPLO,
     salida: str | Path | None = None,
     md_algorithm: str = "sha256",
+    usuario: str = "",
+    clave: str = "",
 ) -> dict:
     """Agrega un sello de tiempo a un PDF ya firmado.
 
@@ -102,13 +164,18 @@ def sellar(
     """
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
     from pyhanko.sign.signers import PdfTimeStamper
-    from pyhanko.sign.timestamps import HTTPTimeStamper
 
     entrada = Path(ruta_pdf)
     if not entrada.is_file():
         raise ArchivoError(f"No encuentro el PDF: {entrada}")
+    if not (url_tsa or "").strip():
+        raise SelloError(
+            "No hay ninguna autoridad de sellado configurada. Las autoridades "
+            "acreditadas entregan la dirección junto con el usuario y la clave "
+            "al contratar el paquete de sellos."
+        )
 
-    sellador = PdfTimeStamper(HTTPTimeStamper(url_tsa))
+    sellador = PdfTimeStamper(construir_sellador(url_tsa, usuario, clave))
     destino = Path(salida) if salida else entrada
     en_sitio = destino.resolve() == entrada.resolve()
 
@@ -135,6 +202,12 @@ def sellar(
 def _mensaje_error_sello(exc: Exception, url: str) -> str:
     texto = str(exc)
     bajo = texto.lower()
+    if any(p in bajo for p in ("401", "403", "unauthorized", "forbidden",
+                               "authentication")):
+        return (
+            f"La autoridad de sellado ({url}) rechazó las credenciales. Revisa "
+            f"el usuario y la clave que te entregaron al contratar el paquete."
+        )
     if any(p in bajo for p in ("name or service", "resolve", "connection", "timed out",
                                "unreachable", "temporary failure")):
         return (
@@ -149,14 +222,21 @@ def _mensaje_error_sello(exc: Exception, url: str) -> str:
 
 def sellar_pendientes(
     estado_dir: str | Path,
-    url_tsa: str = TSA_DEFECTO,
+    url_tsa: str = "",
     limite: int | None = None,
+    usuario: str = "",
+    clave: str = "",
 ) -> list[dict]:
     """Recorre la cola y sella lo que pueda.
 
     Un fallo no aborta el resto: si la TSA responde a medias, se sella lo que se
     pueda y lo demás queda en la cola para la próxima.
     """
+    ajustes = configuracion_tsa(estado_dir)
+    url_tsa = url_tsa or ajustes["url"]
+    usuario = usuario or ajustes["usuario"]
+    clave = clave or ajustes["clave"]
+
     cola = leer_cola(estado_dir)
     if limite:
         cola = cola[:limite]
@@ -174,7 +254,9 @@ def sellar_pendientes(
             )
             continue
         try:
-            resultado = sellar(archivo, url_tsa=url_tsa)
+            resultado = sellar(
+                archivo, url_tsa=url_tsa, usuario=usuario, clave=clave
+            )
             quitar_de_cola(estado_dir, archivo)
             resultado["firmante"] = item.get("firmante")
             resultados.append(resultado)
