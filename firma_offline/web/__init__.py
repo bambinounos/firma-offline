@@ -40,7 +40,10 @@ def crear_app(
     dir_raices: Path,
     dir_crls: Path,
 ):
-    from .. import FirmaError, certificados, pdf_firma, reloj, sellado, verificacion
+    from .. import (
+        FirmaError, certificados, pdf_firma, reloj, sellado, tsa_interna,
+        verificacion,
+    )
     from .. import apariencia as ap
     from .plantilla import pagina
 
@@ -80,6 +83,7 @@ def crear_app(
             pie_default=ap.PIE_DEFAULT,
             tsa_default=sellado.configuracion_tsa(dir_estado)["url"],
             tsa_usuario_default=sellado.configuracion_tsa(dir_estado)["usuario"],
+            tsa_interna=tsa_interna.informacion(dir_estado),
         )
 
     @app.post("/documento")
@@ -139,6 +143,7 @@ def crear_app(
         tsa: str = Form(""),
         tsa_usuario: str = Form(""),
         tsa_clave: str = Form(""),
+        sello_interno: bool = Form(False),
         posicion_qr: str = Form(ap.POSICION_QR_DEFAULT),
         huso_minutos: int = Form(None),
         visible: bool = Form(True),
@@ -149,7 +154,11 @@ def crear_app(
             raise HTTPException(status_code=400, detail=f"No encuentro {p12}")
 
         sellador = None
-        if tsa.strip():
+        if sello_interno:
+            # El sello interno lleva la MISMA hora que la firma, así que el
+            # documento no queda con dos fechas distintas.
+            pass  # se construye abajo, cuando ya se resolvió la marca
+        elif tsa.strip():
             ajustes = sellado.configuracion_tsa(dir_estado)
             sellador = sellado.construir_sellador(
                 tsa.strip(),
@@ -171,6 +180,8 @@ def crear_app(
                 # corrida cinco horas.
                 huso_minutos=huso_minutos,
             )
+            if sello_interno:
+                sellador = tsa_interna.construir_sellador(dir_estado, marca.momento)
             nombre = (carpeta / "nombre.txt").read_text().strip() or "documento.pdf"
             salida = Path(dir_salida) / f"{Path(nombre).stem}_firmado.pdf"
             contador = 1
@@ -255,6 +266,51 @@ def crear_app(
                 "resultados": resultados,
                 "sellados": len([r for r in resultados if not r.get("error")]),
                 "fallidos": len([r for r in resultados if r.get("error")]),
+            }
+        )
+
+    @app.get("/configuracion", response_class=HTMLResponse)
+    def configuracion():
+        from .plantilla import pagina_configuracion
+        from .. import confianza
+
+        return pagina_configuracion(
+            tsa=sellado.configuracion_tsa(dir_estado),
+            interna=tsa_interna.informacion(dir_estado),
+            confianza=confianza.estado(dir_raices),
+            crls=confianza.antiguedad_crls(dir_crls),
+        )
+
+    @app.post("/configuracion")
+    def guardar_configuracion(
+        tsa_url: str = Form(""),
+        tsa_usuario: str = Form(""),
+        interna_nombre: str = Form(""),
+        interna_organizacion: str = Form(""),
+        interna_pais: str = Form("EC"),
+        crear_interna: bool = Form(False),
+    ):
+        sellado.configurar_tsa(dir_estado, tsa_url, tsa_usuario)
+        if crear_interna or tsa_interna.existe(dir_estado):
+            # Cambiar el texto exige regenerar el certificado: el nombre vive
+            # adentro y es lo que ve quien valide el sello.
+            hay = tsa_interna.existe(dir_estado)
+            distinto = (
+                tsa_interna.ajustes(dir_estado)["nombre"] != (interna_nombre or "")
+                or tsa_interna.ajustes(dir_estado)["organizacion"]
+                != (interna_organizacion or "")
+            )
+            tsa_interna.crear(
+                dir_estado,
+                nombre=interna_nombre or tsa_interna.NOMBRE_DEFECTO,
+                organizacion=interna_organizacion,
+                pais=interna_pais or "EC",
+                rehacer=(hay and distinto) or not hay,
+            )
+        return JSONResponse(
+            {
+                "tsa": sellado.configuracion_tsa(dir_estado),
+                "interna": tsa_interna.informacion(dir_estado),
             }
         )
 

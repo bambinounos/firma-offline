@@ -105,6 +105,10 @@ def _construir_timestamper(args):
     """
     from firma_offline import sellado
 
+    if getattr(args, "tsa_interna", False):
+        from firma_offline import tsa_interna
+
+        return tsa_interna.construir_sellador(DIR_ESTADO, _resolver_marca(args).momento)
     if getattr(args, "tsa", None) is None:
         return None
     ajustes = sellado.configuracion_tsa(DIR_ESTADO)
@@ -550,6 +554,26 @@ def cmd_tsa_configurar(args) -> int:
     return SALIDA_OK
 
 
+def cmd_tsa_interna_crear(args) -> int:
+    from firma_offline import tsa_interna
+
+    datos = tsa_interna.crear(
+        DIR_ESTADO,
+        nombre=args.nombre or tsa_interna.NOMBRE_DEFECTO,
+        organizacion=args.organizacion or "",
+        pais=args.pais or "EC",
+        rehacer=args.rehacer,
+    )
+    _emitir(datos, args, "Autoridad de sellado interna:")
+    if not args.json:
+        if not datos["creada_ahora"]:
+            print("    Ya existía; usa --rehacer para generarla de nuevo.")
+        print(f"    Se identifica como: {datos['nombre']}")
+        print("    ! Es tu propio equipo dando fe de su reloj: sirve para tu "
+              "registro,\n      pero no le prueba la hora a un tercero.")
+    return SALIDA_OK
+
+
 def cmd_web(args) -> int:
     import uvicorn
 
@@ -631,6 +655,9 @@ def _agregar_opciones_firma(p: argparse.ArgumentParser) -> None:
                    help="Usuario de la autoridad de sellado, si lo pide")
     p.add_argument("--tsa-clave", dest="tsa_clave", default=None,
                    help="Clave de la autoridad de sellado, si la pide")
+    p.add_argument("--tsa-interna", dest="tsa_interna", action="store_true",
+                   help="Sellar con la autoridad interna, sin internet. El sello "
+                        "lleva la hora de la firma y lo emite tu propio equipo.")
     p.add_argument("--json", action="store_true", help="Salida en JSON")
 
 
@@ -747,6 +774,16 @@ def construir_parser() -> argparse.ArgumentParser:
     p.add_argument("--mostrar", action="store_true", help="Ver lo configurado")
     p.add_argument("--json", action="store_true", help="Salida en JSON")
 
+    p = sub.add_parser("tsa-interna-crear",
+                       help="Crear la autoridad de sellado interna (sella sin internet)")
+    p.add_argument("--nombre", default=None,
+                   help="Cómo se identifica en el sello (texto configurable)")
+    p.add_argument("--organizacion", default=None, help="Organización")
+    p.add_argument("--pais", default="EC", help="País (dos letras)")
+    p.add_argument("--rehacer", action="store_true",
+                   help="Generar de nuevo el certificado si ya existe")
+    p.add_argument("--json", action="store_true", help="Salida en JSON")
+
     p = sub.add_parser("web", help="Levantar la web local para firmar")
     p.add_argument("--host", default="127.0.0.1",
                    help="Interfaz donde escuchar (por defecto sólo la máquina local)")
@@ -776,6 +813,7 @@ COMANDOS = {
     "cifrar": cmd_cifrar,
     "descifrar": cmd_descifrar,
     "tsa-configurar": cmd_tsa_configurar,
+    "tsa-interna-crear": cmd_tsa_interna_crear,
     "web": cmd_web,
 }
 

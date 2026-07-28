@@ -19,6 +19,7 @@ def pagina(
     pie_default: str,
     tsa_default: str = "",
     tsa_usuario_default: str = "",
+    tsa_interna: dict | None = None,
 ) -> str:
     opciones = "".join(
         f'<option value="{html.escape(n)}">{html.escape(n)}</option>'
@@ -26,6 +27,26 @@ def pagina(
     )
     if not opciones:
         opciones = '<option value="">(no hay .p12 en la carpeta certificados/)</option>'
+
+    interna = tsa_interna or {}
+    if interna.get("existe"):
+        estado_interna = (
+            f"Se identifica como «{html.escape(str(interna.get('titular') or interna.get('nombre','')))}». "
+            f"El sello lleva la misma hora que la firma, así que el documento no "
+            f"queda con dos fechas. Lo emite tu equipo: sirve para tu registro y "
+            f"se ve en el validador, pero no le prueba la hora a un tercero."
+        )
+        marcado = ""
+    else:
+        estado_interna = (
+            'No está creada. Puedes crearla en <a href="/configuracion">Configuración</a>.'
+        )
+        marcado = "disabled"
+    bloque_interna = (
+        '<label><input type="checkbox" id="selloint" style="width:auto" '
+        f'{marcado}> Sellar con la autoridad interna (sin internet)</label>'
+        f'<p class="nota">{estado_interna}</p>'
+    )
 
     aviso_pendientes = (
         f'<div class="aviso" id="bloque-pendientes">'
@@ -89,7 +110,8 @@ def pagina(
 </head>
 <body>
 <h1>firma-offline</h1>
-<p class="sub">Firma electrónica sin depender de internet.</p>
+<p class="sub">Firma electrónica sin depender de internet.
+<a href="/configuracion">Configuración</a></p>
 {aviso_pendientes}
 
 <div class="fila">
@@ -118,7 +140,9 @@ def pagina(
         <option value="abajo">Abajo del texto</option>
       </select>
 
-      <label for="tsa">5. Sello de tiempo (autoridad RFC-3161)</label>
+      <label>5. Sello de tiempo</label>
+      {bloque_interna}
+      <label for="tsa" style="margin-top:.6rem">O una autoridad externa (RFC-3161)</label>
       <input type="text" id="tsa" value="{html.escape(tsa_default)}"
              placeholder="dirección que te dio tu certificadora — vacío para firmar sin sello">
       <input type="text" id="tsauser" value="{html.escape(tsa_usuario_default)}"
@@ -330,6 +354,7 @@ $("firmar").addEventListener("click", async () => {{
   cuerpo.append("tsa", $("tsa").value);
   cuerpo.append("tsa_usuario", $("tsauser").value);
   cuerpo.append("tsa_clave", $("tsapass").value);
+  cuerpo.append("sello_interno", $("selloint").checked ? "true" : "false");
   cuerpo.append("posicion_qr", $("qrpos").value);
   // Desfase de TU reloj, no el del servidor: el contenedor corre en UTC y sin
   // esto la hora declarada se grabaría corrida.
@@ -359,4 +384,106 @@ function mostrar(mensaje, clase) {{
 </script>
 </body>
 </html>
+"""
+
+
+def pagina_configuracion(tsa: dict, interna: dict, confianza: dict, crls: dict) -> str:
+    """Página de ajustes globales.
+
+    Lo que se configura acá vale para todas las firmas; lo del formulario de
+    firma es lo que cambia documento a documento.
+    """
+    estado_interna = (
+        f"Creada, vigente hasta {str(interna.get('vigente_hasta',''))[:10]}."
+        if interna.get("existe")
+        else "Todavía no existe."
+    )
+    aviso_crl = (
+        f"{crls['total']} lista(s), la más reciente del {str(crls['mas_reciente'])[:10]}"
+        if crls.get("total")
+        else "Sin listas guardadas: sin internet no se puede comprobar revocación."
+    )
+    return f"""<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>firma-offline · configuración</title>
+<style>
+  :root {{ color-scheme: light dark; }}
+  body {{ font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem;
+         max-width: 720px; margin-inline: auto; line-height: 1.5; }}
+  h1 {{ font-size: 1.3rem; margin: 0 0 1rem; }}
+  h2 {{ font-size: 1rem; margin: 1.8rem 0 .3rem; }}
+  label {{ display: block; margin: .7rem 0 .2rem; font-weight: 600; font-size: .9rem; }}
+  input {{ font: inherit; padding: .45rem .5rem; width: 100%; box-sizing: border-box;
+           border: 1px solid #999; border-radius: 4px; background: transparent;
+           color: inherit; }}
+  button {{ font: inherit; background: #1a56db; color: #fff; border: 0; cursor: pointer;
+            font-weight: 600; padding: .7rem 1.2rem; border-radius: 4px;
+            margin-top: 1.2rem; }}
+  .nota {{ font-size: .85rem; color: #666; }}
+  .aviso {{ border-left: 3px solid #d97706; padding: .5rem .75rem; margin: .6rem 0;
+            background: rgba(217,119,6,.08); font-size: .9rem; }}
+  .ok {{ border-left-color: #059669; background: rgba(5,150,105,.08); }}
+  a {{ color: #1a56db; }}
+</style></head><body>
+<h1>Configuración</h1>
+<p class="sub"><a href="/">← Volver a firmar</a></p>
+
+<form id="cfg">
+  <h2>Autoridad de sellado externa</h2>
+  <p class="nota">La que contrataste (Uanataca, Security Data, ANF…). Te entregan
+  la dirección, el usuario y la clave al comprar el paquete de sellos; no tienen
+  una dirección pública. La clave no se guarda: se escribe al momento de sellar.</p>
+  <label for="tsa_url">Dirección del servicio</label>
+  <input type="text" id="tsa_url" name="tsa_url" value="{html.escape(tsa.get('url',''))}"
+         placeholder="https://…">
+  <label for="tsa_usuario">Usuario</label>
+  <input type="text" id="tsa_usuario" name="tsa_usuario"
+         value="{html.escape(tsa.get('usuario',''))}" autocomplete="off">
+
+  <h2>Autoridad de sellado interna</h2>
+  <p class="nota">Sella sin internet, con la misma hora de la firma, así que el
+  documento no queda con dos fechas. El texto de abajo es lo que verá quien
+  inspeccione el sello — incluso en el validador oficial.</p>
+  <div class="aviso">Este sello lo emite tu propio equipo. Se ve como sello y es
+  útil para tu registro interno, pero <strong>no está acreditado</strong>: no le
+  prueba la hora a alguien que no confíe en ti. Para eso hace falta la autoridad
+  externa.</div>
+  <p class="nota">Estado: {estado_interna}</p>
+  <label for="interna_nombre">Texto que identifica al sello</label>
+  <input type="text" id="interna_nombre" name="interna_nombre"
+         value="{html.escape(str(interna.get('nombre','')))}"
+         placeholder="Sello de tiempo interno">
+  <label for="interna_organizacion">Organización</label>
+  <input type="text" id="interna_organizacion" name="interna_organizacion"
+         value="{html.escape(str(interna.get('organizacion','')))}">
+  <label for="interna_pais">País</label>
+  <input type="text" id="interna_pais" name="interna_pais" maxlength="2"
+         value="{html.escape(str(interna.get('pais','EC')))}">
+  <label><input type="checkbox" id="crear_interna" name="crear_interna"
+         style="width:auto"> Crear o regenerar el certificado del sello interno</label>
+  <p class="nota">Cambiar el texto obliga a regenerar el certificado, porque el
+  nombre vive dentro de él. Los documentos ya firmados no se tocan.</p>
+
+  <h2>Autoridades de confianza</h2>
+  <p class="nota">{confianza.get('total',0)} certificado(s) cargados,
+  {confianza.get('vencidas',0)} vencido(s). Revocación: {aviso_crl}</p>
+
+  <button type="submit">Guardar</button>
+  <div id="resultado"></div>
+</form>
+
+<script>
+document.getElementById("cfg").addEventListener("submit", async (ev) => {{
+  ev.preventDefault();
+  const datos = new FormData(ev.target);
+  datos.set("crear_interna", document.getElementById("crear_interna").checked ? "true" : "false");
+  const r = await fetch("/configuracion", {{ method: "POST", body: datos }});
+  const d = await r.json();
+  document.getElementById("resultado").innerHTML = r.ok
+    ? '<div class="aviso ok">Guardado.</div>'
+    : `<div class="aviso">${{d.detail || "No se pudo guardar"}}</div>`;
+}});
+</script>
+</body></html>
 """
