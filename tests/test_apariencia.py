@@ -11,19 +11,38 @@ import pytest
 from firma_offline import apariencia as ap
 
 
-def test_payload_qr_tiene_el_formato_de_firmaec():
+def test_payload_qr_tiene_el_formato_de_firmaec_510():
+    """Seis campos, no cuatro: la 5.1.0 agregó VALIDAR CON y la línea del
+    programa. Comprobado decodificando el QR de un PDF real."""
     payload = ap.construir_payload_qr(
         firmante="WILSON EDMUNDO MONTERO QUIROZ",
         razon="Firma de oferta de contratacion publica",
         ubicacion="Ecuador",
         fecha="2026-07-28T17:02:03-05:00",
+        extra="Firmado digitalmente con algo",
     )
     assert payload.splitlines() == [
         "FIRMADO POR: WILSON EDMUNDO MONTERO QUIROZ",
         "RAZON: Firma de oferta de contratacion publica",
         "LOCALIZACION: Ecuador",
         "FECHA: 2026-07-28T17:02:03-05:00",
+        "VALIDAR CON: https://www.firmadigital.gob.ec",
+        "Firmado digitalmente con algo",
     ]
+
+
+def test_el_qr_dice_que_programa_firmo_de_verdad():
+    """Copiar la línea de FirmaEC sería afirmar que el archivo lo hizo FirmaEC."""
+    payload = ap.construir_payload_qr("X", fecha="2026-01-01T00:00:00-05:00")
+    ultima = payload.splitlines()[-1]
+    assert ultima.startswith("Firmado digitalmente con firma-offline")
+    assert "FirmaEC" not in ultima
+
+
+def test_se_puede_quitar_el_validador_del_qr():
+    payload = ap.construir_payload_qr("X", fecha="2026-01-01T00:00:00-05:00",
+                                      validar_con="")
+    assert "VALIDAR CON" not in payload
 
 
 def test_payload_qr_conserva_el_texto_extra():
@@ -57,17 +76,21 @@ def test_descomponer_es_la_inversa_de_construir():
     assert campos["extra"] == "nota"
 
 
-def test_descomponer_lee_un_qr_real_de_firmaec():
-    """Contenido tal cual salió de decodificar un PDF firmado con FirmaEC."""
+def test_descomponer_lee_un_qr_real_de_firmaec_510():
+    """Contenido tal cual salió de decodificar un PDF firmado con FirmaEC 5.1.0."""
     real = (
         "FIRMADO POR: WILSON EDMUNDO MONTERO QUIROZ\n"
-        "RAZON: Firma de oferta de contratacion publica\n"
-        "LOCALIZACION: Ecuador\n"
-        "FECHA: 2026-07-28T17:02:03-05:00\n"
+        "RAZON: \n"
+        "LOCALIZACION: \n"
+        "FECHA: 2026-07-28T18:07:26.980775679-05:00\n"
+        "VALIDAR CON: https://www.firmadigital.gob.ec\n"
+        "Firmado digitalmente con FirmaEC 5.1.0 Linux 7.0.0-28-generic"
     )
     campos = ap.descomponer_payload_qr(real)
     assert campos["firmante"] == "WILSON EDMUNDO MONTERO QUIROZ"
+    assert campos["validar_con"] == "https://www.firmadigital.gob.ec"
     assert campos["fecha"].endswith("-05:00")
+    assert "FirmaEC 5.1.0" in campos["extra"]
 
 
 def test_texto_visible_replica_el_de_firmaec():

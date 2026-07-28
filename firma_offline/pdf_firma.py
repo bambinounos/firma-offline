@@ -79,6 +79,7 @@ def firmar(
     ubicacion: str = ap.UBICACION_DEFAULT,
     pie: str = ap.PIE_DEFAULT,
     extra_qr: str = "",
+    validar_con: str = ap.URL_VALIDACION,
     visible: bool = True,
     posicion_qr: str = ap.POSICION_QR_DEFAULT,
     timestamper=None,
@@ -115,6 +116,7 @@ def firmar(
         ubicacion=ubicacion,
         fecha=ap.fecha_para_qr(marca.momento),
         extra=extra_qr,
+        validar_con=validar_con,
     )
 
     legibilidad = None

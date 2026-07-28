@@ -203,6 +203,8 @@ def cmd_firmar(args) -> int:
         ubicacion=args.ubicacion,
         pie=args.pie,
         extra_qr=args.extra_qr or "",
+        validar_con=(apariencia.URL_VALIDACION if args.validar_con is None
+                     else args.validar_con),
         visible=not args.invisible,
         posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
         timestamper=_construir_timestamper(args),
@@ -242,6 +244,8 @@ def cmd_firmar_lote(args) -> int:
         ubicacion=args.ubicacion,
         pie=args.pie,
         extra_qr=args.extra_qr or "",
+        validar_con=(apariencia.URL_VALIDACION if args.validar_con is None
+                     else args.validar_con),
         visible=not args.invisible,
         posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
         timestamper=_construir_timestamper(args),
@@ -607,7 +611,10 @@ def _agregar_opciones_firma(p: argparse.ArgumentParser) -> None:
     p.add_argument("--ubicacion", default=None, help="Localización de la firma")
     p.add_argument("--pie", default=None, help="Última línea del recuadro visible")
     p.add_argument("--extra-qr", dest="extra_qr", default="",
-                   help="Texto adicional al final del contenido del QR")
+                   help="Última línea del QR (por defecto, qué programa firmó)")
+    p.add_argument("--validar-con", dest="validar_con", default=None,
+                   help="Dirección del validador que se incluye en el QR "
+                        "(vacío para no incluir ninguna)")
     p.add_argument("--qr-pos", dest="qr_pos", default=None,
                    choices=["izquierda", "derecha", "arriba", "abajo"],
                    help="Dónde va el QR respecto del texto (default izquierda, "

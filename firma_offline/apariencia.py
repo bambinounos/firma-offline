@@ -99,22 +99,52 @@ def a_ascii(texto: str) -> str:
     return sin_tildes.encode("ascii", "replace").decode("ascii")
 
 
+#: Validador oficial. Va en el QR porque es cierto y sirve: lo que produce este
+#: programa es PAdES estándar firmado con un certificado de una CA acreditada, y
+#: ese sitio lo valida igual que a un archivo de FirmaEC.
+URL_VALIDACION = "https://www.firmadigital.gob.ec"
+
+
+def linea_productor() -> str:
+    """Última línea del QR: qué programa firmó, de verdad.
+
+    FirmaEC 5.1.0 escribe acá "Firmado digitalmente con FirmaEC 5.1.0 <SO>".
+    Copiar esa línea sería afirmar que el archivo lo hizo FirmaEC, y no es así:
+    la firma es del certificado del operador, pero el programa es este. El
+    formato se respeta; el contenido dice la verdad.
+    """
+    import platform
+
+    from . import __version__
+
+    sistema = f"{platform.system()} {platform.release()}".strip()
+    return f"Firmado digitalmente con firma-offline {__version__} {sistema}".strip()
+
+
 def construir_payload_qr(
     firmante: str,
     razon: str = RAZON_DEFAULT,
     ubicacion: str = UBICACION_DEFAULT,
     fecha: str = "",
     extra: str = "",
+    validar_con: str = URL_VALIDACION,
 ) -> str:
-    """Arma el contenido del QR con el mismo formato que FirmaEC."""
-    payload = (
-        f"FIRMADO POR: {firmante}\n"
-        f"RAZON: {razon}\n"
-        f"LOCALIZACION: {ubicacion}\n"
-        f"FECHA: {fecha}\n"
-        f"{extra}"
-    )
-    return a_ascii(payload)
+    """Arma el contenido del QR con el formato de FirmaEC 5.1.0.
+
+    Son seis campos, no cuatro: la versión 4.2.0 que traía el JAR no tenía
+    "VALIDAR CON" ni la línea del programa. Se comprobó decodificando el QR de
+    un PDF firmado con la 5.1.0.
+    """
+    lineas = [
+        f"FIRMADO POR: {firmante}",
+        f"RAZON: {razon}",
+        f"LOCALIZACION: {ubicacion}",
+        f"FECHA: {fecha}",
+    ]
+    if validar_con:
+        lineas.append(f"VALIDAR CON: {validar_con}")
+    lineas.append(extra or linea_productor())
+    return a_ascii("\n".join(lineas))
 
 
 def descomponer_payload_qr(payload: str) -> dict:
@@ -128,6 +158,7 @@ def descomponer_payload_qr(payload: str) -> dict:
         "RAZON:": "razon",
         "LOCALIZACION:": "ubicacion",
         "FECHA:": "fecha",
+        "VALIDAR CON:": "validar_con",
     }
     campos: dict[str, str] = {}
     extra: list[str] = []
