@@ -65,7 +65,19 @@ def pagina(
            touch-action: none; user-select: none; }}
   .hoja img {{ display: block; max-width: 100%; }}
   #marco {{ position: absolute; border: 2px dashed #1a56db;
-            background: rgba(26,86,219,.12); display: none; pointer-events: none; }}
+            background: rgba(26,86,219,.12); display: none; pointer-events: none;
+            box-sizing: border-box; padding: 2px; gap: 3px; }}
+  #marco.izquierda {{ display: flex; flex-direction: row; }}
+  #marco.derecha {{ display: flex; flex-direction: row-reverse; }}
+  #marco.arriba {{ display: flex; flex-direction: column; }}
+  #marco.abajo {{ display: flex; flex-direction: column-reverse; }}
+  #maqueta-qr {{ background: #1a56db; opacity: .75; flex: none;
+                 border-radius: 2px; }}
+  #maqueta-texto {{ flex: 1 1 auto; display: flex; flex-direction: column;
+                    justify-content: center; gap: 2px; overflow: hidden; }}
+  #maqueta-texto i {{ display: block; height: 2px; background: #1a56db;
+                      opacity: .55; }}
+  #maqueta-texto i.grande {{ height: 5px; opacity: .8; }}
   .nota {{ font-size: .85rem; color: #666; }}
   .aviso {{ border-left: 3px solid #d97706; padding: .5rem .75rem; margin: .5rem 0;
             background: rgba(217,119,6,.08); font-size: .9rem; }}
@@ -152,7 +164,10 @@ def pagina(
   <div class="lienzo">
     <div class="hoja" id="hoja">
       <img id="vista" alt="">
-      <div id="marco"></div>
+      <div id="marco">
+        <div id="maqueta-qr"></div>
+        <div id="maqueta-texto"><i></i><i></i><i class="grande"></i><i class="grande"></i></div>
+      </div>
     </div>
   </div>
 </div>
@@ -222,7 +237,7 @@ async function sellarPendientes() {{
 }}
 
 function cargarPagina() {{
-  sel = null; $("marco").style.display = "none";
+  sel = null; $("marco").style.display = "none"; $("marco").className = "";
   const n = parseInt($("pagina").value || "1", 10);
   $("vista").src = `/documento/${{sesion}}/pagina/${{n}}?escala=${{escala}}`;
 }}
@@ -253,12 +268,35 @@ hoja.addEventListener("pointerup", (e) => {{
 
 function dibujar(a, b) {{
   const m = $("marco");
-  m.style.display = "block";
+  const ancho = Math.abs(b.x - a.x), alto = Math.abs(b.y - a.y);
   m.style.left = Math.min(a.x, b.x) + "px";
   m.style.top = Math.min(a.y, b.y) + "px";
-  m.style.width = Math.abs(b.x - a.x) + "px";
-  m.style.height = Math.abs(b.y - a.y) + "px";
+  m.style.width = ancho + "px";
+  m.style.height = alto + "px";
+  maquetar(ancho, alto);
 }}
+
+// Maqueta del sello dentro del marco: el cuadrado es el QR y las rayas el
+// texto. Sirve para ver dónde cae el QR ANTES de firmar, que es lo que no se
+// podía saber eligiendo la posición en una lista a ciegas.
+function maquetar(ancho, alto) {{
+  const m = $("marco"), qr = $("maqueta-qr");
+  const pos = $("qrpos").value;
+  m.className = pos;
+  m.style.display = "flex";
+  // El QR es cuadrado y ocupa el lado corto disponible, igual que al firmar.
+  const lado = (pos === "arriba" || pos === "abajo")
+    ? Math.max(6, Math.min(ancho - 6, alto * 0.55))
+    : Math.max(6, alto - 6);
+  qr.style.width = lado + "px";
+  qr.style.height = lado + "px";
+}}
+
+$("qrpos").addEventListener("change", () => {{
+  const m = $("marco");
+  if (m.style.display === "none" || !m.style.width) return;
+  maquetar(parseFloat(m.style.width), parseFloat(m.style.height));
+}});
 
 function guardarSeleccion(a, b, caja) {{
   const n = parseInt($("pagina").value || "1", 10);
@@ -270,7 +308,7 @@ function guardarSeleccion(a, b, caja) {{
   const x1 = Math.min(px(a.x), px(b.x)), x2 = Math.max(px(a.x), px(b.x));
   const y1 = Math.min(py(a.y), py(b.y)), y2 = Math.max(py(a.y), py(b.y));
   sel = (x2 - x1) < 20 || (y2 - y1) < 20 ? null : [x1, y1, x2, y2];
-  if (!sel) {{ $("marco").style.display = "none"; }}
+  if (!sel) {{ $("marco").style.display = "none"; $("marco").className = ""; }}
 }}
 
 $("firmar").addEventListener("click", async () => {{
