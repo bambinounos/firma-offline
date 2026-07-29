@@ -122,8 +122,9 @@ def pagina(
     <div id="controles" class="oculto">
       <label for="pagina">2. Página</label>
       <select id="pagina"></select>
-      <p class="nota">Arrastra sobre la hoja para marcar dónde va la firma.
-      Si no marcas nada se usa la posición de siempre.</p>
+      <p class="nota"><strong>Haz clic</strong> donde quieras el sello —sobre el
+      nombre, al pie, donde sea— y se coloca con el tamaño normal.
+      <strong>Arrastra</strong> si además quieres darle otro tamaño.</p>
 
       <label for="p12">3. Certificado</label>
       <select id="p12">{opciones}</select>
@@ -285,10 +286,32 @@ hoja.addEventListener("pointerup", (e) => {{
   if (!inicio) return;
   const caja = $("vista").getBoundingClientRect();
   const fin = {{ x: e.clientX - caja.left, y: e.clientY - caja.top }};
-  dibujar(inicio, fin);
-  guardarSeleccion(inicio, fin, caja);
+  const recorrido = Math.hypot(fin.x - inicio.x, fin.y - inicio.y);
+  // Un clic es un arrastre de cero: se distingue por el recorrido y se coloca
+  // el sello del tamaño normal centrado ahí, que es como se usa el firmador
+  // oficial. Arrastrar sigue sirviendo para elegir el tamaño.
+  const par = recorrido < UMBRAL_CLIC ? esquinasDesdeClic(fin, caja) : [inicio, fin];
+  dibujar(par[0], par[1]);
+  guardarSeleccion(par[0], par[1], caja);
   inicio = null;
 }});
+
+//: Pixeles de recorrido por debajo de los cuales se considera un clic.
+const UMBRAL_CLIC = 6;
+
+function esquinasDesdeClic(punto, caja) {{
+  const n = parseInt($("pagina").value || "1", 10);
+  const pag = paginas[n - 1];
+  // El tamaño por defecto está en puntos PDF; hay que pasarlo a la escala en
+  // que se está mostrando la página.
+  const factor = caja.width / pag.ancho;
+  const ancho = (RECT_DEFAULT[2] - RECT_DEFAULT[0]) * factor;
+  const alto = (RECT_DEFAULT[3] - RECT_DEFAULT[1]) * factor;
+  // Centrado en el clic, pero sin salirse de la hoja.
+  let x = Math.min(Math.max(punto.x - ancho / 2, 0), caja.width - ancho);
+  let y = Math.min(Math.max(punto.y - alto / 2, 0), caja.height - alto);
+  return [{{ x: x, y: y }}, {{ x: x + ancho, y: y + alto }}];
+}}
 
 function dibujar(a, b) {{
   const m = $("marco");
@@ -331,6 +354,8 @@ function guardarSeleccion(a, b, caja) {{
   const py = (v) => pag.alto - (v / caja.height) * pag.alto;
   const x1 = Math.min(px(a.x), px(b.x)), x2 = Math.max(px(a.x), px(b.x));
   const y1 = Math.min(py(a.y), py(b.y)), y2 = Math.max(py(a.y), py(b.y));
+  // Un recuadro diminuto no sirve para nada; se descarta. El clic ya llega
+  // con el tamaño normal, así que nunca cae acá.
   sel = (x2 - x1) < 20 || (y2 - y1) < 20 ? null : [x1, y1, x2, y2];
   if (!sel) {{ $("marco").style.display = "none"; $("marco").className = ""; }}
 }}
