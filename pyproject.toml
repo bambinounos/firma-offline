@@ -7,6 +7,8 @@ name = "firma-offline"
 version = "0.1.0"
 description = "Firma electrónica y cifrado con certificado .p12 sin depender de internet"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 
 # Lo mínimo para firmar. `aiohttp` NO está acá a propósito: pyHanko sólo lo

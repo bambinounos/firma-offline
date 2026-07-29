@@ -187,5 +187,10 @@ programa lo advierte.
 
 ## Licencia
 
-El motor de firma es [pyHanko](https://github.com/MatthiasValvekens/pyHanko)
-(MIT). Este proyecto **no enlaza** la librería de FirmaEC, que es AGPL-3.0.
+**MIT** — ver [LICENSE](LICENSE). Puedes usarlo, modificarlo y redistribuirlo,
+incluso comercialmente, conservando el aviso de copyright.
+
+Se eligió MIT para no imponer obligaciones a quien lo use, y porque es la misma
+del motor: [pyHanko](https://github.com/MatthiasValvekens/pyHanko). Este
+proyecto **no enlaza** la librería de FirmaEC, que es AGPL-3.0 y cuya cláusula
+de red alcanzaría a cualquier servicio web que la usara.
