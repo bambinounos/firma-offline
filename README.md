@@ -10,6 +10,30 @@ acostumbrado— sin pedirle nada a nadie.
 
 👉 **¿Sólo quieres usarlo?** Ve al [manual de usuario](MANUAL.md).
 
+## Para qué es, y para qué no
+
+**Esto no busca reemplazar a FirmaEC.** FirmaEC es la herramienta oficial, es
+la que valida el Estado y es la que hay que usar cuando funciona.
+
+El problema que resuelve es otro: cuando el servicio se cae —el de la hora, el
+de sellado de tiempo, o el firmador mismo— el trabajo se detiene. Y no se
+detiene un rato: se detiene hasta que alguien más lo restablezca. Quien tiene
+una oferta que subir antes de las 15:00, o una planilla que entregar hoy, no
+puede hacer nada más que esperar. Ese tiempo muerto es el que sale caro, y no
+depende de quien firma.
+
+Este programa existe para esos casos: **seguir trabajando mientras el servicio
+vuelve.** Firma con tu mismo certificado, produce el mismo PAdES estándar que
+valida el sitio oficial, y deja el documento listo. Si además necesitas el sello
+de tiempo acreditado, queda anotado en una cola y se le agrega después, sin
+volver a firmar.
+
+Es un aporte a la comunidad para esa situación puntual, no una alternativa
+permanente ni una crítica al firmador oficial. De hecho todo el esfuerzo de este
+proyecto fue en la dirección contraria: **parecerse lo más posible a FirmaEC**
+—el mismo recuadro, el mismo QR, el mismo subfiltro de firma— para que un
+documento firmado acá sea indistinguible en la práctica de uno firmado allá.
+
 ## Qué hace
 
 - Firma PDF con el recuadro y el QR de FirmaEC (PAdES, `/adbe.pkcs7.detached`).

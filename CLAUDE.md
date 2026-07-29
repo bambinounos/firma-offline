@@ -8,6 +8,14 @@ Guía para Claude Code (claude.ai/code) al trabajar en este repositorio.
 ninguna llamada de red**. Nació porque FirmaEC —la herramienta oficial del
 Ecuador— no puede firmar sin internet.
 
+**El objetivo NO es reemplazar a FirmaEC**, y conviene tenerlo presente al
+decidir cualquier cosa en este repositorio: es para que nadie pierda horas de
+trabajo esperando a que se restablezca el servicio de hora, el de sellado o el
+firmador. De ahí que todo el esfuerzo vaya en la dirección de **parecerse** al
+firmador oficial —mismo recuadro, mismo QR, mismo subfiltro— y no en
+diferenciarse. Si una decisión hace el resultado menos compatible con FirmaEC,
+probablemente esté mal.
+
 ### Por qué FirmaEC no firma sin conexión (verificado, no supuesto)
 
 Dentro de `firmador-jar-with-dependencies.jar` v4.2.0, el archivo

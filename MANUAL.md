@@ -2,6 +2,12 @@
 
 Cómo firmar un documento con **firma-offline**, sin internet.
 
+> **No reemplaza a FirmaEC.** El firmador oficial es el que hay que usar cuando
+> funciona. Esto es para cuando el servicio se cae —la hora, el sellado de
+> tiempo o el firmador— y no puedes quedarte esperando a que lo restablezcan
+> con una oferta por subir. Firma con tu mismo certificado y produce el mismo
+> PAdES que valida el sitio oficial.
+
 ---
 
 ## Antes de empezar (una sola vez)
