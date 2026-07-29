@@ -216,6 +216,29 @@ desaparecía. Ahora, por debajo del mínimo se trata como un clic y se coloca el
 último tamaño usado (`ultimoTamano`), que además es lo que hace útil el modo
 "caja": se dibuja una vez y los clics siguientes repiten esa medida.
 
+## Estado y quién lo usa
+
+**Quién depende de esto:** `ushay-intelligence` lo instala (`pip install -e
+../firma-offline`) y lo usa como motor de firma de las ofertas del SERCOP desde
+su v1.109. Un cambio que rompa `certificados.cargar()`, `reloj.resolver()` o
+`pdf_firma.firmar()` rompe ese proyecto. Ver ahí `ushay_tool/firma.py` y
+`docs/bitacora-2026-07-28.md`.
+
+**Pendientes, en orden de importancia:**
+
+1. **Nadie ha comprobado todavía que el portal del SERCOP (MFC) acepte un
+   `.ushay` firmado con este motor.** Requiere subir una oferta real. Hasta que
+   se haga, el harness tiene `--firma-motor firmaec` como vuelta atrás.
+2. Probar en Windows con Docker Desktop. Debería funcionar —el `.gitattributes`
+   ya evita el problema de los finales de línea en el Dockerfile— pero no se ha
+   verificado en una máquina Windows.
+3. Cuando el operador contrate sellos de tiempo, cargar la dirección, usuario y
+   clave de la autoridad en Configuración y probar un sello acreditado de
+   verdad. Las acreditadas no publican endpoint: lo entregan al contratar.
+4. El bloque de texto tiene algo más de aire entre las líneas chicas y el
+   nombre que el del firmador oficial. Es el apilado de dos cajas de texto
+   (pyHanko admite una sola tipografía por caja).
+
 ## Reglas del repositorio
 
 - **Idioma español latino neutro** (tuteo: tú/tienes/puedes). Nunca voseo
