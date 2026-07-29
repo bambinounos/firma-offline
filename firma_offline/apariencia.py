@@ -67,7 +67,7 @@ MODULOS_MARGEN = 4
 #: como el firmador oficial: además de parecerse, evita que una línea pegada al
 #: QR le coma la zona de silencio y estorbe al lector.
 BORDE = 0
-SEPARACION = 2
+SEPARACION = 1
 
 #: Píxeles por módulo del QR incrustado. Alto para que el escalado al tamaño
 #: final no coma módulos.
@@ -433,11 +433,18 @@ def _clases_sello():
             self.text_box = _CajaCompuesta(ancho, alto)
 
             # El origen de cada caja es su esquina inferior izquierda, así que
-            # para poner las dos líneas arriba hay que subirlas la altura del
-            # nombre.
+            # las dos líneas de arriba se suben la altura del nombre... menos un
+            # interlineado. Medido: subiéndolas la altura completa queda un
+            # renglón en blanco entre "Firmado electrónicamente por:" y el
+            # nombre, porque la caja del nombre reserva espacio sobre su primera
+            # línea. El firmador oficial las pone pegadas.
+            cuerpo_nombre = estilo.estilo_nombre.font_size
+            desplazamiento = max(
+                nombre.box.height - cuerpo_nombre, estilo.text_box_style.font_size
+            )
             return b" ".join(
                 [
-                    b"q 1 0 0 1 0 %g cm" % nombre.box.height,
+                    b"q 1 0 0 1 0 %g cm" % desplazamiento,
                     comandos_arriba,
                     b"Q",
                     comandos_nombre,
