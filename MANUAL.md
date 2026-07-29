@@ -25,6 +25,45 @@ Para apagarlo: `docker compose --profile web down`.
 
 ---
 
+## Compartirlo con alguien más
+
+**Nunca copies la carpeta entera.** Adentro está tu `certificados/` con tu
+`.p12`, y `estado/` con la llave de tu sello interno. Compartir eso es entregar
+tu firma.
+
+Lo que se comparte es el repositorio:
+
+```bash
+git clone <la dirección del repositorio> firma-offline
+cd firma-offline
+docker compose build
+```
+
+Cada persona pone **su propio** certificado en `certificados/` y crea **su
+propia** autoridad interna desde Configuración. Nada de eso viaja en el
+repositorio: el `.gitignore` excluye `certificados/`, `estado/`, `entrada/`,
+`salida/` y cualquier `.p12`.
+
+Si no puedes usar git, comprime la carpeta **excluyendo** esas rutas y también
+`.venv/` (son 400 MB de librerías que se reinstalan solas):
+
+```bash
+tar czf firma-offline.tgz --exclude=.venv --exclude=.git \
+    --exclude=certificados --exclude=estado \
+    --exclude=entrada --exclude=salida firma-offline/
+```
+
+### En Windows
+
+Funciona igual, con Docker Desktop (que usa WSL2). Los comandos son los mismos;
+la única diferencia es abrirlos desde PowerShell en vez de una terminal Linux.
+
+Que sólo acepte archivos `.p12` es justamente lo que lo hace portable: un token
+USB no se puede pasar al contenedor en Docker Desktop, y ese sí habría atado el
+programa a Linux.
+
+---
+
 ## Firmar un documento
 
 1. **Elige el PDF.** Botón *Documento PDF*.

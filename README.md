@@ -20,6 +20,18 @@ acostumbrado— sin pedirle nada a nadie.
   contrataste; y si firmaste sin sello, se lo agrega después sin volver a firmar.
 - Web local para colocar el sello con el ratón.
 
+## Compartirlo
+
+Se comparte el repositorio, **nunca la carpeta de trabajo**: `certificados/`
+tiene el `.p12` del operador y `estado/` la llave del sello interno. El
+`.gitignore` los excluye, junto con `entrada/`, `salida/` y `.venv/`.
+
+Cada persona pone su propio certificado y crea su propia autoridad interna.
+
+En **Windows** funciona igual con Docker Desktop; los comandos son los mismos.
+Aceptar sólo `.p12` es lo que lo hace portable: un token USB no se puede pasar
+al contenedor en Docker Desktop.
+
 ## Instalación
 
 ```bash

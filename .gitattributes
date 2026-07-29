@@ -1,0 +1,17 @@
+# Finales de línea LF siempre, incluso al clonar en Windows.
+#
+# Sin esto, git en Windows convierte a CRLF al hacer checkout. Un archivo .py
+# aguanta CRLF, pero el Dockerfile no: las instrucciones RUN se rompen con un
+# error que no menciona los saltos de línea por ningún lado. Como la imagen se
+# construye en Linux aunque el operador esté en Windows, conviene fijarlo.
+* text=auto eol=lf
+
+# Binarios: que git no los toque.
+*.cer binary
+*.crt binary
+*.der binary
+*.p12 binary
+*.pfx binary
+*.png binary
+*.pdf binary
+*.ttf binary
