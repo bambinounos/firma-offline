@@ -28,9 +28,10 @@ permisos POSIX no se aplican: el archivo queda accesible a cualquier proceso del
 usuario. La llave que firma tus documentos merece esa protección.
 
 **Lo que está probado.** Los 102 tests corren en Linux, y en Linux se midieron
-todas las comparaciones contra el firmador oficial. Windows *debería* funcionar
-—no hay nada específico del sistema en el código— pero **no está verificado en
-una máquina Windows**. Preferimos decirlo a insinuar lo contrario.
+todas las comparaciones contra el firmador oficial. En Windows con Docker
+Desktop **hay un reporte de que no se comportó igual** —todavía sin el detalle
+de qué falló—, así que por ahora no prometemos que funcione. Preferimos decirlo
+a que te enteres a mitad de camino.
 
 Y hay una razón que no es técnica, y también la decimos: este proyecto existe
 porque existe el software libre. pyHanko, Python, Docker, las herramientas con

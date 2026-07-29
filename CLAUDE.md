@@ -229,9 +229,13 @@ su v1.109. Un cambio que rompa `certificados.cargar()`, `reloj.resolver()` o
 1. **Nadie ha comprobado todavía que el portal del SERCOP (MFC) acepte un
    `.ushay` firmado con este motor.** Requiere subir una oferta real. Hasta que
    se haga, el harness tiene `--firma-motor firmaec` como vuelta atrás.
-2. Probar en Windows con Docker Desktop. Debería funcionar —el `.gitattributes`
-   ya evita el problema de los finales de línea en el Dockerfile— pero no se ha
-   verificado en una máquina Windows.
+2. **Windows con Docker Desktop: hay un reporte de que NO funcionó igual.**
+   Un conocido del operador lo probó y no se comportó como en Linux; falta el
+   detalle de qué falló exactamente. Hasta saberlo, no afirmar que Windows
+   funciona. El `.gitattributes` ya cubre los finales de línea del Dockerfile,
+   así que el problema es otro — sospechas por orden: permisos en los montajes
+   (`chmod` no se aplica), el volumen con nombre del estado, o la construcción
+   de la imagen. Pedir el mensaje de error antes de tocar nada.
 3. Cuando el operador contrate sellos de tiempo, cargar la dirección, usuario y
    clave de la autoridad en Configuración y probar un sello acreditado de
    verdad. Las acreditadas no publican endpoint: lo entregan al contratar.
