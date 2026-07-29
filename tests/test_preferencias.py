@@ -11,8 +11,15 @@ def test_sin_nada_guardado_usa_el_tamano_comodo(tmp_path):
 
 
 def test_guarda_y_recuerda_la_eleccion(tmp_path):
+    preferencias.guardar(tmp_path, tamano_qr="firmaec")
+    assert preferencias.leer(tmp_path)["tamano_qr"] == "firmaec"
+
+
+def test_el_nombre_viejo_sigue_funcionando(tmp_path):
+    """'estandar' era como se llamaba antes; no debe romper una configuración
+    ya guardada."""
     preferencias.guardar(tmp_path, tamano_qr="estandar")
-    assert preferencias.leer(tmp_path)["tamano_qr"] == "estandar"
+    assert preferencias.leer(tmp_path)["tamano_qr"] == "firmaec"
 
 
 def test_un_valor_raro_no_rompe_nada(tmp_path):
@@ -35,21 +42,29 @@ def payload():
     )
 
 
-def test_comodo_da_un_qr_mas_grande_que_estandar(payload):
-    """Es la razón de la opción: uno prioriza que se escanee cómodo, el otro que
-    ocupe poco."""
-    caja = (0, 0, 400, 300)
-    comodo = ap.calcular_lado_qr(payload, caja, mm_por_modulo=preferencias.TAMANOS_QR["comodo"])
-    estandar = ap.calcular_lado_qr(payload, caja, mm_por_modulo=preferencias.TAMANOS_QR["estandar"])
-    assert comodo > estandar
+def test_el_modo_firmaec_usa_el_recuadro_del_firmador_oficial():
+    """Medido sobre un PDF real firmado con FirmaEC 5.1.0: 110x36 pt.
+
+    El tamaño del QR no lo decide una densidad, lo decide la caja: el del
+    firmador oficial es chico porque su caja es chica y el QR la llena.
+    """
+    rect = preferencias.TAMANOS_QR["firmaec"]["rect"]
+    assert (rect[2] - rect[0], rect[3] - rect[1]) == (110, 36)
 
 
-def test_estandar_ronda_el_tamano_que_dibuja_firmaec(payload):
-    """FirmaEC dibuja el QR a unos 90 pt de lado; medido sobre un PDF real."""
-    lado = ap.calcular_lado_qr(
-        payload, (0, 0, 400, 300), mm_por_modulo=preferencias.TAMANOS_QR["estandar"]
-    )
-    assert 75 <= lado <= 105
+def test_el_modo_comodo_da_un_sello_bastante_mayor():
+    grande = preferencias.TAMANOS_QR["comodo"]["rect"]
+    chico = preferencias.TAMANOS_QR["firmaec"]["rect"]
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])  # noqa: E731
+    assert area(grande) > area(chico) * 5
+
+
+def test_a_tamano_firmaec_el_qr_queda_decorativo(payload):
+    """Es lo que pasa también con el QR del firmador oficial: a 36 pt no se
+    escanea. La opción existe igual, pero el programa lo advierte."""
+    rect = preferencias.TAMANOS_QR["firmaec"]["rect"]
+    lado = ap.calcular_lado_qr(payload, rect, mm_por_modulo=None)
+    assert ap.evaluar_legibilidad_qr(payload, lado)["legible"] is False
 
 
 def test_el_modo_caja_llena_el_recuadro(payload):

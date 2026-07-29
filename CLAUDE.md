@@ -8,7 +8,7 @@ Guía para Claude Code (claude.ai/code) al trabajar en este repositorio.
 ninguna llamada de red**. Nació porque FirmaEC —la herramienta oficial del
 Ecuador— no puede firmar sin internet.
 
-### La causa exacta (verificada, no supuesta)
+### Por qué FirmaEC no firma sin conexión (verificado, no supuesto)
 
 Dentro de `firmador-jar-with-dependencies.jar` v4.2.0, el archivo
 `config.rubrica.properties` trae:
@@ -20,12 +20,12 @@ version_url = https://api.firmadigital.gob.ec/api/version
 cfg = https://mirror.cedia.org.ec/firmaec/cfg.zip
 ```
 
-La librería le pide la hora a un servidor del gobierno y sin respuesta lanza
+La librería pide la hora a un servidor del gobierno y sin él lanza
 `HoraServidorException`. **No es la TSA**: el sello de tiempo es otra cosa,
 opcional (`PropertiesTsa`, default `https://freetsa.org/tsr`).
 
-Hay una **segunda limitación**: FirmaEC sólo firma con certificados de las CA
-que tiene en su lista. Con cualquier otra, `CertEcUtils` devuelve `null` y
+**Segunda limitación:** FirmaEC sólo firma con certificados de las CA que tiene
+en su lista. Con cualquier otra, `CertEcUtils` devuelve `null` y
 `BaseSigner.sign:145` revienta con `NullPointerException`.
 
 ## Comandos
@@ -34,24 +34,38 @@ que tiene en su lista. Con cualquier otra, `CertEcUtils` devuelve `null` y
 source .venv/bin/activate
 pip install -r requirements.txt
 
-python main.py firmar documento.pdf --p12 cert.p12                 # PAdES + QR
-python main.py firmar documento.pdf --p12 cert.p12 --fecha "2026-07-28T09:15:00-05:00"
+# Firmar
+python main.py firmar documento.pdf --p12 cert.p12
+python main.py firmar documento.pdf --p12 cert.p12 --fecha "2026-07-28 09:15:00"
 python main.py firmar documento.pdf --p12 cert.p12 --pos 265,20,555,132 --pagina -1
+python main.py firmar documento.pdf --p12 cert.p12 --qr-pos derecha --qr-tamano firmaec
+python main.py firmar documento.pdf --p12 cert.p12 --tsa-interna
+python main.py firmar documento.pdf --p12 cert.p12 --tsa --tsa-clave "..."
 python main.py firmar-lote ./anexos --p12 cert.p12 -o ./firmados
-python main.py firmar-archivo planilla.xlsx --p12 cert.p12          # .p7m adjunta
-python main.py firmar-archivo planilla.xlsx --p12 cert.p12 --separada  # .p7s
-python main.py sellar --pendientes                                  # sello diferido
-python main.py pendientes                                           # cola de sellado
-python main.py verificar documento_firmado.pdf
-python main.py ver-certificado --p12 cert.p12
+
+# Otros archivos y cifrado
+python main.py firmar-archivo planilla.xlsx --p12 cert.p12 [--separada]
+python main.py extraer planilla.xlsx.p7m
 python main.py exportar-certificado --p12 cert.p12 -o publico.cer --uso cifrado
 python main.py cifrar informe.zip --para destinatario.cer
 python main.py descifrar informe.zip.p7e --p12 cert.p12
+
+# Sello de tiempo
+python main.py tsa-configurar --url "..." --usuario "..." | --mostrar
+python main.py tsa-interna-crear --nombre "Sello interno ACME" --organizacion "ACME S.A."
+python main.py sellar --pendientes
+python main.py pendientes
+
+# Verificación y confianza
+python main.py verificar documento_firmado.pdf
+python main.py ver-certificado --p12 cert.p12
 python main.py confianza-listar
 python main.py confianza-actualizar --jar ruta/firmador-jar-with-dependencies.jar
-python main.py web                                                  # 127.0.0.1:8091
 
-pytest tests/ -q          # 72 tests, sin red
+# Web local
+python main.py web        # 127.0.0.1:8091
+
+pytest tests/ -q          # 99 tests, sin red
 ```
 
 Casi todos aceptan `--json` para que otro programa los orqueste.
@@ -69,12 +83,19 @@ tipadas (mismo criterio que ushay-intelligence).
 - `reloj.py` — de dónde sale la fecha de la firma.
 - `apariencia.py` — el recuadro visible y el QR compatibles con FirmaEC.
 - `pdf_firma.py` — firma PAdES sobre pyHanko; múltiple y por lote.
-- `sellado.py` — cola de sellado diferido + sello RFC-3161.
+- `sellado.py` — cola de sellado diferido + autoridad externa RFC-3161.
+- `tsa_interna.py` — autoridad de sellado propia, para sellar sin red.
+- `preferencias.py` — tamaño del sello (densidad + recuadro) para todas las firmas.
 - `confianza.py` — almacén de raíces + CRL cacheadas.
 - `verificacion.py` — validación offline de PDF y `.p7m`.
 - `p7m.py` — CAdES sobre cualquier archivo.
 - `cifrado.py` — CMS EnvelopedData para un destinatario.
-- `web/` — FastAPI local, todo autocontenido.
+- `web/` — FastAPI local, todo autocontenido (`plantilla.py` tiene las dos
+  páginas: firmar y configuración).
+
+Estado en disco, bajo `estado/` (o `FIRMA_ESTADO_DIR`):
+`sellos_pendientes.json`, `reloj.json`, `tsa.json`, `preferencias.json`,
+`tsa_interna/` y `web/` (los PDF subidos por la web).
 
 ## Cosas que no son obvias y conviene no romper
 
@@ -89,41 +110,82 @@ importar sus clases, no.
 visible. Por eso `pdf_firma._firmador_con_fecha` interviene ahí y no en cada una.
 Si alguien "arregla" sólo una, el documento muestra dos fechas distintas.
 
+**El huso horario del operador no es el del servidor.** El contenedor corre en
+UTC. Una fecha declarada sin zona (`2026-07-14 14:45:00`) se grababa como UTC,
+o sea cinco horas corrida. La web manda el desfase del navegador y
+`reloj.parsear_fecha` lo usa; una fecha con huso explícito sigue mandando sobre
+él. Pasó de verdad y corrompió una firma.
+
 **El `.p12` ecuatoriano trae DOS pares de llaves.** El Banco Central emite un
 "Encryption Certificate" (`key_encipherment`) y un "Verification Certificate"
 (`digital_signature`). `cryptography.load_pkcs12` devuelve **sólo el primero**,
 que es el de cifrado: firmar con ese produce un documento que un validador
 estricto rechaza. `certificados._llaves_privadas` saca las dos llaves del PKCS#12
-y `_elegir` toma la que corresponde al uso. FirmaEC hace lo mismo con
-`KeyStoreUtilities.getSigningAliases`.
+(bolsas `pkcs8_shrouded_key_bag`, con `.untag().dump()`) y `_elegir` toma la que
+corresponde al uso. FirmaEC hace lo mismo con `KeyStoreUtilities.getSigningAliases`.
 
-**El QR tiene un formato exacto**, leído del bytecode de `QrAppereance`:
+**El QR tiene un formato exacto y cambió entre versiones de FirmaEC.** La 5.1.0
+(la que usa el operador) escribe SEIS campos, no los cuatro del JAR 4.2.0:
 
 ```
 FIRMADO POR: <CN>\n
 RAZON: <razón>\n
 LOCALIZACION: <ubicación>\n
-FECHA: <ISO-8601 con huso -05:00>\n
-<texto extra>
+FECHA: <ISO-8601 con huso -05:00 y fracción de segundo>\n
+VALIDAR CON: https://www.firmadigital.gob.ec\n
+Firmado digitalmente con <programa> <versión> <SO>
 ```
 
-Codificado en **US-ASCII** y con corrección de errores **nivel L** (FirmaEC pasa
-`ErrorCorrectionLevel.L` a zxing; pyHanko usa M por defecto, que para el mismo
-texto necesita 49x49 módulos en vez de 41x41 y queda más difícil de escanear).
-FirmaEC además lo dibuja **sin zona de silencio** (`MARGIN = 0`); acá se conserva
-la que pide la norma y se agranda el QR para igualar la densidad: 0.75 mm por
-módulo. Medido, ambos se decodifican desde 100 dpi.
+Codificado en **US-ASCII**, corrección de errores **nivel L** (pyHanko usa M por
+defecto: para el mismo texto necesita 49x49 módulos en vez de 41x41 y queda más
+difícil de escanear), y FirmaEC lo dibuja **sin zona de silencio**
+(`MARGIN = 0`). Acá se conserva la que pide la norma y se agranda el QR para
+igualar la densidad.
+
+La última línea dice qué programa firmó **de verdad**. Copiar la de FirmaEC
+sería afirmar que el archivo lo hizo FirmaEC; el formato se respeta, el
+contenido dice la verdad.
+
+**El recuadro visible también cambió entre versiones.** La 5.1.0 pone la leyenda
+ARRIBA, dice "Validar únicamente en FirmaEC." con punto, y el nombre va debajo en
+Courier negrita al doble de cuerpo. La 4.2.0 lo tenía al revés. Mirar el JAR no
+alcanza: hay que mirar lo que produce la versión instalada. Como pyHanko sólo
+admite una tipografía por caja de texto, `apariencia._clases_sello` arma dos
+cajas y las apila.
 
 **Los certificados del BCE declaran usos de llave raros.** Vi uno con sólo
 `key_encipherment` y ninguno con `extendedKeyUsage`. La política por defecto de
 pyHanko rechaza esas firmas —incluidas las que produce el propio FirmaEC—, así
-que `verificacion._politica_uso_de_llave` desactiva esa comprobación y el
-informe lo dice explícitamente. No es laxitud: es informar en vez de fingir.
+que `verificacion._politica_uso_de_llave` desactiva esa comprobación (con
+`extd_key_usage=None`, no con un conjunto vacío, que igual exigiría la extensión)
+y el informe lo dice explícitamente.
 
-**El recuadro por defecto es grande a propósito** (265,20 → 555,132). Un
-recuadro chico produce un QR que nadie puede escanear;
-`apariencia.evaluar_legibilidad_qr` avisa cuando eso pasa, en vez de entregarlo
-en silencio.
+**El sello interno necesita registrar un OID a mano.** pyHanko arma el token
+pidiendo el tipo de contenido POR NOMBRE (`tst_info`), que registra
+`asn1crypto.tsp` al importarse. Pero asn1crypto cachea la tabla inversa la
+primera vez que la usa, así que si algo ya construyó un atributo CMS antes, el
+nombre nuevo no aparece y el error es `invalid literal for int() with base 10:
+'tst_info'`, que no dice nada. `tsa_interna._registrar_oid_sello` importa Y
+reconstruye la caché.
+
+**`aiohttp` es dependencia real, aunque no se importe en ningún módulo.**
+pyHanko lo carga sólo al pedir el sello. Sin él, el sellado falla con
+`ImportError` justo cuando hay internet y el operador está apurado.
+
+**El tamaño del QR lo decide el recuadro, no una densidad.** Se intentó primero
+con milímetros por módulo y quedó mal: el QR de FirmaEC es chico porque su caja
+es de 110x36 pt (medido sobre un PDF real de la 5.1.0) y el código la llena, no
+porque use otra densidad. Por eso cada modo de `preferencias.TAMANOS_QR` trae
+`rect` además de `mm_por_modulo`, y ese `rect` es el que propone el clic en la
+web. A tamaño FirmaEC el QR queda a 0.17 mm por módulo —ilegible, igual que el
+original—, y `apariencia.evaluar_legibilidad_qr` lo advierte en los tres modos
+en vez de entregarlo en silencio.
+
+**En la web, un arrastre nunca se pierde.** Había un mínimo de 20 pt que
+descartaba el recuadro en silencio: el operador arrastraba, soltaba y el marco
+desaparecía. Ahora, por debajo del mínimo se trata como un clic y se coloca el
+último tamaño usado (`ultimoTamano`), que además es lo que hace útil el modo
+"caja": se dibuja una vez y los clics siguientes repiten esa medida.
 
 ## Reglas del repositorio
 
@@ -131,15 +193,16 @@ en silencio.
   rioplatense: ni "vos/tenés/querés/podés", ni "dale/che/dejame/decime".
   Aplica al código, los comentarios, la salida del CLI y los commits.
 - **NUNCA commitear** material criptográfico: `*.p12`, `*.pfx`, `*.key`,
-  `*.pem`, la carpeta `certificados/`, ni claves en el código o en los tests.
-  Los tests generan sus propios certificados al vuelo.
+  `*.pem`, la carpeta `certificados/`, `estado/`, ni claves en el código o en
+  los tests. Los tests generan sus propios certificados al vuelo.
 - Antes de cada commit: `pytest tests/ -q` y `python -m pyflakes firma_offline/
   main.py tests/`.
 - Rama primero desde `main`, después merge `--no-ff`.
 - La web escucha en `127.0.0.1`. Maneja claves privadas: no exponerla en red.
 - **No mentir sobre lo que se verificó.** Si no hay CRL, el informe dice que no
   se pudo comprobar la revocación. Si la fecha la declaró el operador, el
-  informe dice que la declaró el operador.
+  informe dice que la declaró el operador. Si el sello lo puso la autoridad
+  interna, `oponible` sigue siendo `false`.
 
 ## Verificación
 
@@ -154,6 +217,7 @@ docker compose run --rm --network none firma firmar /entrada/documento.pdf \
 Debe firmar. FirmaEC en esas condiciones falla.
 
 Para comparar contra el oficial (necesita el JAR y un certificado de CA
-acreditada): firmar el mismo PDF con los dos, decodificar ambos QR y verificar
-que los campos coinciden. Los dos deben abrir en Adobe/Okular y validar en
+acreditada): firmar el mismo PDF con los dos, decodificar ambos QR —hay que
+rasterizar a 600 dpi, el recuadro de FirmaEC es diminuto— y verificar que los
+campos coinciden. Los dos deben abrir en Adobe/Okular y validar en
 `python main.py verificar`.

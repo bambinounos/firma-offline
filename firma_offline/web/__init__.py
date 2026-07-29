@@ -77,7 +77,10 @@ def crear_app(
         return pagina(
             certificados_disponibles=_certificados_disponibles(),
             pendientes=len(sellado.leer_cola(dir_estado)),
-            rect_default=ap.RECT_DEFAULT,
+            # El recuadro que propone el clic depende del tamaño elegido: con
+            # "firmaec" tiene que salir del tamaño del firmador oficial, no del
+            # grande con un QR más denso adentro.
+            rect_default=preferencias.ajustes_qr(dir_estado)["rect"],
             razon_default=ap.RAZON_DEFAULT,
             ubicacion_default=ap.UBICACION_DEFAULT,
             pie_default=ap.PIE_DEFAULT,
@@ -201,9 +204,7 @@ def crear_app(
                 ubicacion=ubicacion,
                 pie=pie,
                 posicion_qr=posicion_qr,
-                mm_por_modulo=preferencias.TAMANOS_QR[
-                    preferencias.leer(dir_estado)["tamano_qr"]
-                ],
+                mm_por_modulo=preferencias.ajustes_qr(dir_estado)["mm_por_modulo"],
                 visible=visible,
                 timestamper=sellador,
             )

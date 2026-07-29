@@ -200,6 +200,10 @@ def pagina(
 <script>
 const RECT_DEFAULT = {list(rect_default)};
 let sesion = null, paginas = [], escala = 1.5, sel = null;
+// Tamaño del último recuadro que dibujó el operador, en puntos PDF. Un clic
+// posterior lo reutiliza: si alguien se tomó el trabajo de elegir un tamaño,
+// no tiene sentido volver a proponerle el de fábrica en el siguiente clic.
+let ultimoTamano = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -290,11 +294,19 @@ hoja.addEventListener("pointerup", (e) => {{
   // Un clic es un arrastre de cero: se distingue por el recorrido y se coloca
   // el sello del tamaño normal centrado ahí, que es como se usa el firmador
   // oficial. Arrastrar sigue sirviendo para elegir el tamaño.
-  const par = recorrido < UMBRAL_CLIC ? esquinasDesdeClic(fin, caja) : [inicio, fin];
+  let par = recorrido < UMBRAL_CLIC ? esquinasDesdeClic(fin, caja) : [inicio, fin];
   dibujar(par[0], par[1]);
-  guardarSeleccion(par[0], par[1], caja);
+  if (!guardarSeleccion(par[0], par[1], caja)) {{
+    // El arrastre quedó demasiado chico: se trata como clic en ese punto.
+    par = esquinasDesdeClic(fin, caja);
+    dibujar(par[0], par[1]);
+    guardarSeleccion(par[0], par[1], caja);
+  }}
   inicio = null;
 }});
+
+//: Lado mínimo del recuadro, en puntos PDF. Por debajo no entra ni el texto.
+const MINIMO_PT = 24;
 
 //: Pixeles de recorrido por debajo de los cuales se considera un clic.
 const UMBRAL_CLIC = 6;
@@ -302,11 +314,15 @@ const UMBRAL_CLIC = 6;
 function esquinasDesdeClic(punto, caja) {{
   const n = parseInt($("pagina").value || "1", 10);
   const pag = paginas[n - 1];
-  // El tamaño por defecto está en puntos PDF; hay que pasarlo a la escala en
-  // que se está mostrando la página.
+  // Los tamaños están en puntos PDF; hay que pasarlos a la escala en que se
+  // está mostrando la página.
   const factor = caja.width / pag.ancho;
-  const ancho = (RECT_DEFAULT[2] - RECT_DEFAULT[0]) * factor;
-  const alto = (RECT_DEFAULT[3] - RECT_DEFAULT[1]) * factor;
+  const medida = ultimoTamano || {{
+    ancho: RECT_DEFAULT[2] - RECT_DEFAULT[0],
+    alto: RECT_DEFAULT[3] - RECT_DEFAULT[1],
+  }};
+  const ancho = medida.ancho * factor;
+  const alto = medida.alto * factor;
   // Centrado en el clic, pero sin salirse de la hoja.
   let x = Math.min(Math.max(punto.x - ancho / 2, 0), caja.width - ancho);
   let y = Math.min(Math.max(punto.y - alto / 2, 0), caja.height - alto);
@@ -354,10 +370,14 @@ function guardarSeleccion(a, b, caja) {{
   const py = (v) => pag.alto - (v / caja.height) * pag.alto;
   const x1 = Math.min(px(a.x), px(b.x)), x2 = Math.max(px(a.x), px(b.x));
   const y1 = Math.min(py(a.y), py(b.y)), y2 = Math.max(py(a.y), py(b.y));
-  // Un recuadro diminuto no sirve para nada; se descarta. El clic ya llega
-  // con el tamaño normal, así que nunca cae acá.
-  sel = (x2 - x1) < 20 || (y2 - y1) < 20 ? null : [x1, y1, x2, y2];
-  if (!sel) {{ $("marco").style.display = "none"; $("marco").className = ""; }}
+  // Un recuadro de unos pocos puntos no da ni para el texto, así que por
+  // debajo de ese mínimo se toma como un clic y se coloca el último tamaño
+  // usado. Antes se descartaba en silencio y el recuadro desaparecía al
+  // soltar, que es exactamente lo que no hay que hacer.
+  if ((x2 - x1) < MINIMO_PT || (y2 - y1) < MINIMO_PT) return false;
+  sel = [x1, y1, x2, y2];
+  ultimoTamano = {{ ancho: x2 - x1, alto: y2 - y1 }};
+  return true;
 }}
 
 $("firmar").addEventListener("click", async () => {{

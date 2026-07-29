@@ -97,13 +97,14 @@ def _resolver_marca(args):
     )
 
 
-def _densidad_qr(args):
-    """Milímetros por módulo según la preferencia guardada o la bandera."""
+def _ajustes_qr(args) -> dict:
+    """Densidad y recuadro por defecto: la bandera manda sobre lo configurado."""
     from firma_offline import preferencias
 
     nombre = getattr(args, "qr_tamano", None) or preferencias.leer(DIR_ESTADO)[
         "tamano_qr"
     ]
+    nombre = preferencias.ALIAS_TAMANOS.get(nombre, nombre)
     return preferencias.TAMANOS_QR.get(nombre, preferencias.TAMANOS_QR["comodo"])
 
 
@@ -203,7 +204,8 @@ def cmd_firmar(args) -> int:
 
     firmante, datos = _cargar_firmante(args)
     marca = _resolver_marca(args)
-    rect = apariencia.parsear_rect(args.pos)
+    ajustes = _ajustes_qr(args)
+    rect = apariencia.parsear_rect(args.pos) if args.pos else ajustes["rect"]
 
     resultado = pdf_firma.firmar(
         args.pdf,
@@ -221,7 +223,7 @@ def cmd_firmar(args) -> int:
                      else args.validar_con),
         visible=not args.invisible,
         posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
-        mm_por_modulo=_densidad_qr(args),
+        mm_por_modulo=ajustes["mm_por_modulo"],
         timestamper=_construir_timestamper(args),
     )
     sellado.anotar_pendiente(DIR_ESTADO, resultado)
@@ -235,7 +237,8 @@ def cmd_firmar_lote(args) -> int:
 
     firmante, datos = _cargar_firmante(args)
     marca = _resolver_marca(args)
-    rect = apariencia.parsear_rect(args.pos)
+    ajustes = _ajustes_qr(args)
+    rect = apariencia.parsear_rect(args.pos) if args.pos else ajustes["rect"]
 
     origen = Path(args.carpeta)
     pdfs = (
@@ -263,7 +266,7 @@ def cmd_firmar_lote(args) -> int:
                      else args.validar_con),
         visible=not args.invisible,
         posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
-        mm_por_modulo=_densidad_qr(args),
+        mm_por_modulo=ajustes["mm_por_modulo"],
         timestamper=_construir_timestamper(args),
     )
     for item in resultados:
@@ -652,10 +655,10 @@ def _agregar_opciones_firma(p: argparse.ArgumentParser) -> None:
                    help="Dirección del validador que se incluye en el QR "
                         "(vacío para no incluir ninguna)")
     p.add_argument("--qr-tamano", dest="qr_tamano", default=None,
-                   choices=["comodo", "estandar", "caja"],
-                   help="Tamaño del QR: comodo (grande), estandar (compacto) o "
-                        "caja (que llene el recuadro, como FirmaEC). Por defecto, "
-                        "lo que esté en la configuración.")
+                   choices=["comodo", "firmaec", "caja", "estandar"],
+                   help="Tamaño del sello: comodo (grande), firmaec (igual al "
+                        "firmador oficial, 110x36 pt) o caja (que llene el "
+                        "recuadro). Por defecto, lo configurado.")
     p.add_argument("--qr-pos", dest="qr_pos", default=None,
                    choices=["izquierda", "derecha", "arriba", "abajo"],
                    help="Dónde va el QR respecto del texto (default izquierda, "

@@ -1,0 +1,221 @@
+# Manual de usuario
+
+Cómo firmar un documento con **firma-offline**, sin internet.
+
+---
+
+## Antes de empezar (una sola vez)
+
+**1. Pon tu certificado donde el programa lo vea.**
+Copia tu archivo `.p12` a la carpeta `certificados/`.
+
+**2. Levanta el programa.**
+
+```bash
+cd firma-offline
+docker compose --profile web up -d
+```
+
+**3. Abre `http://127.0.0.1:8091` en el navegador.**
+
+Sólo funciona desde esta computadora, a propósito: el programa maneja la clave
+de tu certificado y no debe quedar accesible en la red.
+
+Para apagarlo: `docker compose --profile web down`.
+
+---
+
+## Firmar un documento
+
+1. **Elige el PDF.** Botón *Documento PDF*.
+2. **Elige la página**, si tiene más de una.
+3. **Haz clic donde quieras el sello.** Sobre el nombre, al pie, donde
+   corresponda. Aparece un recuadro con la forma que va a tener: el cuadrado es
+   el QR y las rayas el texto.
+   *Si además quieres darle otro tamaño, arrastra en lugar de hacer clic.*
+4. **Elige tu certificado y escribe la clave.** La clave no se guarda en ningún
+   lado: se usa y se descarta.
+5. **Firmar documento.**
+
+El PDF firmado queda en la carpeta `salida/` y aparece un enlace para
+descargarlo.
+
+### Si el documento necesita varias firmas
+
+Firma el resultado otra vez. Cada firma se agrega sin borrar las anteriores, y
+puedes ponerlas en lugares distintos.
+
+---
+
+## La fecha de la firma
+
+Por defecto usa el reloj de la computadora. Si está mal, elige **La declaro yo**
+y escribe la fecha en formato de 24 horas con segundos:
+
+```
+2026-07-28 14:45:00
+```
+
+El botón *Poner la hora actual* la llena por ti.
+
+Esa fecha queda registrada como **declarada por ti**, no como una hora
+certificada. Si difiere mucho del reloj, el programa te avisa. Es a propósito:
+tu reloj no le prueba la hora a nadie más.
+
+---
+
+## El sello de tiempo
+
+Un sello de tiempo es lo que fija **cuándo** existió el documento. Tienes tres
+opciones, y no son equivalentes.
+
+### Sin sello
+
+Firmas y listo. El documento queda anotado en una cola y puedes sellarlo después
+sin volver a firmar ni escribir la clave otra vez. Cuando tengas internet,
+aparece el botón **Sellar pendientes**.
+
+### Con tu autoridad interna — no necesita internet
+
+Marca **Sellar con la autoridad interna**. El sello lleva la misma hora que la
+firma, así que el documento no queda con dos fechas, y se ve en el validador
+oficial.
+
+Lo emite tu propia computadora. Sirve para tu registro y para que el documento
+se vea completo, pero **no le prueba la hora a alguien que no confíe en ti**.
+
+Para crearla: entra a **Configuración**, escribe cómo quieres que se identifique
+—ese texto es lo que verá quien revise el sello— y marca *Crear o regenerar*.
+
+### Con una autoridad contratada — la que vale ante terceros
+
+Es la de tu certificadora (Uanataca, Security Data, ANF). Necesita internet.
+
+No tienen una dirección pública: al comprar el paquete de sellos te entregan la
+**dirección**, el **usuario** y la **clave**. Cárgalos en **Configuración** y
+escribe la clave al momento de firmar; no se guarda.
+
+---
+
+## Configuración
+
+Enlace *Configuración*, arriba a la derecha. Lo que se ajusta ahí vale para
+todas las firmas.
+
+**Tamaño del QR**
+
+| Opción | Recuadro | Cuándo conviene |
+|---|---|---|
+| **cómodo** | 290×112 pt | Por defecto. Se escanea de lejos y en pantalla, sin acercar el teléfono. |
+| **firmaec** | 110×36 pt | Idéntico al del firmador oficial. Discreto, pero a ese tamaño el QR queda decorativo: ni el de FirmaEC se escanea sin ampliarlo mucho. |
+| **caja** | 180×70 pt | Tú decides arrastrando. El QR llena lo que dibujes, y los clics siguientes reutilizan esa medida. |
+
+El tamaño del QR no es una configuración aparte: **lo decide el recuadro**. El
+QR de FirmaEC se ve chico porque su recuadro es chico y el código lo llena.
+
+**Autoridad de sellado externa** — la contratada.
+
+**Autoridad de sellado interna** — el texto que la identifica y el botón para
+crearla.
+
+Abajo se ve cuántos certificados de autoridad hay cargados y qué tan viejas son
+las listas de revocación.
+
+---
+
+## Verificar un documento firmado
+
+```bash
+docker compose run --rm firma verificar /entrada/documento_firmado.pdf
+```
+
+Te dice:
+
+- **Quién firmó** y con qué certificado.
+- **Integridad**: si el documento cambió después de firmarse.
+- **Cadena de confianza**: si el certificado lo emitió una autoridad reconocida.
+- **Qué no pudo comprobar.** Si no hay listas de revocación guardadas lo dice,
+  en vez de dar por bueno algo que no verificó.
+
+---
+
+## Otros archivos
+
+**Firmar algo que no es PDF** (XLSX, ZIP, DWG, lo que sea):
+
+```bash
+docker compose run --rm firma firmar-archivo /entrada/planilla.xlsx \
+    --p12 /certificados/mi_certificado.p12
+```
+
+Queda `planilla.xlsx.p7m`, que lleva el archivo adentro. Con `--separada` genera
+un `.p7s` aparte y el original se sigue abriendo con cualquier programa — pero
+hay que entregar los dos.
+
+**Cifrar un archivo para alguien**, de modo que sólo esa persona lo abra:
+
+```bash
+# 1. Esa persona te manda su certificado público (.cer)
+# 2. Ciframos para ella
+docker compose run --rm firma cifrar /entrada/informe.zip --para /entrada/el_publico.cer
+```
+
+Para que te cifren a ti, mándales tu certificado público:
+
+```bash
+docker compose run --rm firma exportar-certificado \
+    --p12 /certificados/mi_certificado.p12 -o /salida/mi_publico.cer
+```
+
+Ese archivo **no** contiene tu clave privada; se puede mandar tranquilo.
+
+---
+
+## Firmar muchos documentos de una vez
+
+Pon los PDF en `entrada/` y:
+
+```bash
+docker compose run --rm firma firmar-lote /entrada \
+    --p12 /certificados/mi_certificado.p12 -o /salida
+```
+
+Firma todos con la misma posición. Si uno falla, sigue con los demás y al final
+te dice cuál falló y por qué.
+
+---
+
+## Problemas frecuentes
+
+**«La clave es incorrecta o el archivo está dañado»**
+Revisa la clave; distingue mayúsculas. Si estás seguro de la clave, prueba abrir
+el `.p12` con otro programa para descartar que esté dañado.
+
+**«El QR queda a 0.34 mm por módulo…»**
+El recuadro que dibujaste es demasiado chico y el código no se podría escanear.
+Dibuja uno más grande, o cambia el tamaño del QR en Configuración.
+
+**«No pude contactar la autoridad de sellado»**
+No hay internet o la dirección está mal. El documento **ya quedó firmado**: usa
+*Sellar pendientes* más tarde.
+
+**«El certificado vence en N días»**
+Aviso, no error. La firma sale igual, pero conviene renovarlo.
+
+**«No reconozco la autoridad emisora»**
+El certificado no viene de una de las autoridades cargadas. Puede ser una nueva:
+actualiza el almacén con `confianza-actualizar`. Si es de pruebas, no lo uses en
+un trámite real.
+
+---
+
+## Cosas que conviene tener claras
+
+- **La clave de tu `.p12` es tu firma.** Quien la tenga puede firmar como tú.
+- **Un archivo cifrado no se recupera** si se pierde el certificado del
+  destinatario. No hay contraseña maestra.
+- **El sello interno no es un sello acreditado.** Se ve como sello y sirve para
+  tu registro, pero para oponerlo a un tercero hace falta la autoridad
+  contratada.
+- **Firmar no valida el contenido.** El programa certifica que el documento no
+  cambió desde que lo firmaste, no que lo que dice sea correcto.

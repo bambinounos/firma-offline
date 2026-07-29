@@ -8,14 +8,17 @@ FirmaEC no puede firmar sin conexión: antes de firmar le pide la hora a
 programa hace el mismo trabajo —incluido el recuadro con el QR al que estás
 acostumbrado— sin pedirle nada a nadie.
 
+👉 **¿Sólo quieres usarlo?** Ve al [manual de usuario](MANUAL.md).
+
 ## Qué hace
 
-- Firma PDF con el recuadro y el QR de siempre (PAdES, `/adbe.pkcs7.detached`).
+- Firma PDF con el recuadro y el QR de FirmaEC (PAdES, `/adbe.pkcs7.detached`).
 - Firma **cualquier** archivo (XLSX, ZIP, DWG…) en formato `.p7m` o `.p7s`.
 - Cifra un archivo para un destinatario: sólo él lo abre, con su propio `.p12`.
 - Verifica firmas sin internet, diciendo con qué información validó.
-- Cuando vuelve la red, le agrega el **sello de tiempo** a lo que ya firmaste,
-  sin volver a firmar ni pedirte la clave otra vez.
+- Sella con **tu propia autoridad de tiempo**, sin red, o con la que
+  contrataste; y si firmaste sin sello, se lo agrega después sin volver a firmar.
+- Web local para colocar el sello con el ratón.
 
 ## Instalación
 
@@ -31,7 +34,7 @@ O con Docker, que no necesita nada más:
 docker compose build
 ```
 
-## Uso
+## Uso rápido
 
 Pon tu certificado en `certificados/` y el documento en `entrada/`.
 
@@ -39,8 +42,7 @@ Pon tu certificado en `certificados/` y el documento en `entrada/`.
 python main.py firmar entrada/oferta.pdf --p12 certificados/mi_certificado.p12
 ```
 
-Te pregunta la clave sin mostrarla en pantalla y deja el resultado como
-`oferta_firmado.pdf`.
+Te pregunta la clave sin mostrarla y deja `oferta_firmado.pdf`.
 
 Con Docker:
 
@@ -49,48 +51,71 @@ docker compose run --rm firma firmar /entrada/oferta.pdf \
     --p12 /certificados/mi_certificado.p12 -o /salida/oferta_firmada.pdf
 ```
 
-### Elegir dónde va la firma
+Y la web, que es la forma cómoda:
 
 ```bash
-python main.py web
+python main.py web                      # o: docker compose --profile web up -d
 ```
 
-Abre `http://127.0.0.1:8091`, sube el PDF, **arrastra el recuadro** sobre la
-página donde quieres la firma, elige el certificado y listo. La web no pide
-nada a internet: ni fuentes, ni scripts, ni imágenes.
+Abre `http://127.0.0.1:8091`. No pide nada a internet: ni fuentes, ni scripts,
+ni imágenes.
 
-Desde la línea de comandos es `--pos x1,y1,x2,y2` en puntos, con el origen
-abajo a la izquierda, y `--pagina` (1 es la primera, -1 la última).
+## Comandos
 
-### La fecha de la firma
+| Comando | Para qué |
+|---|---|
+| `firmar` | Firmar un PDF |
+| `firmar-lote` | Firmar todos los PDF de una carpeta |
+| `firmar-archivo` | Firmar cualquier archivo (`.p7m` / `.p7s`) |
+| `extraer` | Sacar el original de un `.p7m` |
+| `cifrar` / `descifrar` | Cifrado para un destinatario |
+| `exportar-certificado` | Sacar tu certificado público (`.cer`) |
+| `sellar` / `pendientes` | Sello de tiempo, ahora o después |
+| `tsa-configurar` | Guardar la autoridad de sellado contratada |
+| `tsa-interna-crear` | Crear la autoridad de sellado propia |
+| `verificar` | Comprobar las firmas de un archivo |
+| `ver-certificado` | Ver los datos de un `.p12` |
+| `confianza-listar` / `confianza-actualizar` | Almacén de autoridades |
+| `web` | Levantar la web local |
 
-Tres formas, y el programa siempre dice cuál usó:
+Casi todos aceptan `--json`. `python main.py <comando> --help` da el detalle.
+
+## Sobre la fecha y el sello de tiempo
+
+Tres formas de fechar una firma, y el programa siempre dice cuál usó:
 
 ```bash
-python main.py firmar doc.pdf --p12 cert.p12                              # reloj del equipo
-python main.py firmar doc.pdf --p12 cert.p12 --fecha "2026-07-28T09:15:00-05:00"
-python main.py firmar doc.pdf --p12 cert.p12 --tsa https://freetsa.org/tsr
+python main.py firmar doc.pdf --p12 cert.p12                        # reloj del equipo
+python main.py firmar doc.pdf --p12 cert.p12 --fecha "2026-07-28 09:15:00"
+python main.py firmar doc.pdf --p12 cert.p12 --tsa                  # autoridad contratada
+python main.py firmar doc.pdf --p12 cert.p12 --tsa-interna          # autoridad propia
 ```
 
-La opción `--fecha` sirve cuando el reloj del equipo está mal (una máquina sin
-batería de reloj, por ejemplo). Queda registrada como **fecha declarada por el
-operador** y el programa avisa si difiere del reloj. Es honesto por diseño: un
-reloj local no le prueba nada a un tercero.
+`--fecha` sirve cuando el reloj del equipo está mal. Queda registrada como
+**declarada por el operador** y el programa avisa si difiere del reloj: un reloj
+local no le prueba nada a un tercero.
 
-### Sello de tiempo, después
+Un **sello de tiempo** sí fija cuándo existió el documento. Hay dos caminos:
 
-Un sello de tiempo es lo único que demuestra ante otro **cuándo** firmaste, y
-para conseguirlo hace falta internet. En vez de bloquearte, el programa firma
-igual y anota el documento:
+- **Autoridad contratada** (Uanataca, Security Data, ANF). Es la que vale ante
+  terceros. No tienen dirección pública: te entregan la URL, el usuario y la
+  clave al comprar el paquete de sellos. Se configura una vez con
+  `tsa-configurar`. Requiere internet.
+- **Autoridad interna** (`tsa-interna-crear`). Sella sin red, con la misma hora
+  de la firma, y el sello se ve en el validador oficial. Pero lo emite tu propio
+  equipo: sirve para tu registro, **no le prueba la hora a un tercero**.
+
+Si firmas sin sello, el documento queda en una cola:
 
 ```bash
-python main.py pendientes          # qué quedó esperando
-python main.py sellar --pendientes # cuando tengas red
+python main.py pendientes           # qué está esperando
+python main.py sellar --pendientes  # cuando tengas red
 ```
 
-El sello se anexa al PDF sin tocar la firma anterior y sin pedirte la clave.
+El sello se anexa sin tocar la firma anterior y sin pedirte la clave. No agrega
+una segunda fecha visible: es una marca invisible dentro de la firma.
 
-### Otros archivos y cifrado
+## Otros archivos y cifrado
 
 ```bash
 python main.py firmar-archivo planilla.xlsx --p12 cert.p12   # → planilla.xlsx.p7m
@@ -99,18 +124,18 @@ python main.py cifrar informe.zip --para el_publico_de_el.cer
 python main.py descifrar informe.zip.p7e --p12 cert.p12
 ```
 
-Para que alguien te cifre algo tiene que tener tu certificado **público**: eso
-es lo que genera `exportar-certificado`, y no contiene tu clave privada.
+Para que alguien te cifre algo necesita tu certificado **público**: eso genera
+`exportar-certificado`, y no contiene tu clave privada.
 
-### Verificar
+## Verificar
 
 ```bash
 python main.py verificar documento_firmado.pdf
 ```
 
-Te dice quién firmó, cuándo dice que firmó, si el documento cambió después, y
-si la cadena de certificados es de una autoridad reconocida. Si no hay listas
-de revocación guardadas, lo dice en vez de dar por bueno lo que no comprobó.
+Dice quién firmó, cuándo dice que firmó, si el documento cambió después y si la
+cadena de certificados es de una autoridad reconocida. Si no hay listas de
+revocación guardadas, lo dice en vez de dar por bueno lo que no comprobó.
 
 Para poblar el almacén de autoridades (una sola vez):
 
@@ -121,21 +146,29 @@ python main.py confianza-listar
 
 ## Sobre el QR y la leyenda
 
-El recuadro dice "Validar únicamente con FirmaEC", igual que el oficial. Es una
-instrucción cierta: la firma es PAdES estándar hecha con tu certificado de una
-CA acreditada, y el validador oficial la lee sin problema. Si prefieres otro
-texto, `--pie "lo que quieras"`.
+El recuadro replica el de FirmaEC 5.1.0: leyenda arriba, "Firmado
+electrónicamente por:", y el nombre en negrita. El QR lleva los mismos seis
+campos, incluido el enlace al validador oficial.
 
-El archivo lo produce este programa, no FirmaEC. La firma es tuya en ambos
-casos, porque en ambos casos la hace tu certificado.
+La última línea del QR dice qué programa firmó: `firma-offline`, no FirmaEC.
+La firma es tuya en ambos casos —la hace tu certificado—, pero el archivo lo
+produjo este programa y el QR no va a decir lo contrario. Con `--extra-qr`
+pones otra cosa; con `--pie`, otra leyenda.
+
+El tamaño se elige en la web, en **Configuración**: `comodo` (290x112 pt, el
+default), `firmaec` (110x36 pt, idéntico al del firmador oficial) o `caja` (lo
+que dibujes). En el CLI es `--qr-tamano`.
+
+El tamaño del QR no es un ajuste aparte: **lo decide el recuadro**, y el QR lo
+llena. El de FirmaEC se ve chico porque su recuadro es de 110x36 pt — a ese
+tamaño el código queda decorativo, y el programa lo advierte.
 
 ## Advertencias
 
 - **La clave del `.p12` es todo.** Quien la tenga puede firmar como tú. Este
-  programa no la guarda en ningún lado, pero cuídala como cuidas la llave de tu
-  casa.
-- **Sin sello de tiempo, la fecha vale lo que valga tu reloj.** Por eso existe
-  la cola de sellado.
+  programa no la guarda en ningún lado.
+- **Sin sello de una autoridad contratada, la fecha vale lo que valga tu
+  reloj.** El sello interno se ve, pero lo emite tu equipo.
 - **Un archivo cifrado no se recupera** si se pierde el certificado del
   destinatario. No hay contraseña maestra.
 
