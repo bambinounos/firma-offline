@@ -180,6 +180,17 @@ reconstruye la caché.
 pyHanko lo carga sólo al pedir el sello. Sin él, el sellado falla con
 `ImportError` justo cuando hay internet y el operador está apurado.
 
+**pyHanko escala el bloque ENTERO para que entre en el recuadro.** Es la clave
+de toda la maquetación y costó tres intentos entenderla: los tamaños absolutos
+que se le pidan al sello dan igual, porque el recuadro sólo fija la escala
+final. Lo único que decide si el QR se ve grande o chico es su tamaño RELATIVO
+al texto que tiene al lado (`apariencia.PROPORCION_QR_DEFECTO`, medido contra el
+firmador oficial: QR de 36 pt junto a un texto de 57.6, o sea 0.63).
+
+`escala_en_recuadro()` replica ese cálculo para poder informar el tamaño REAL
+del QR en el documento y no el que se pidió — que es lo que necesita el aviso de
+legibilidad para no mentir.
+
 **El tamaño del QR lo decide el recuadro, no una densidad — y FirmaEC no tiene
 un tamaño propio.** Se intentó primero con milímetros por módulo y quedó mal:
 el QR de FirmaEC es chico porque su caja es chica y el código la llena. Después

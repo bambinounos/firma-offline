@@ -60,21 +60,28 @@ def test_el_modo_comodo_da_un_sello_bastante_mayor():
 
 
 def test_a_tamano_firmaec_el_qr_queda_decorativo(payload):
-    """Es lo que pasa también con el QR del firmador oficial: a 36 pt no se
-    escanea. La opción existe igual, pero el programa lo advierte."""
-    rect = preferencias.TAMANOS_QR["firmaec"]["rect"]
-    lado = ap.calcular_lado_qr(payload, rect, mm_por_modulo=None)
+    """Es lo que pasa también con el QR del firmador oficial: en un recuadro de
+    36 pt no se escanea. La opción existe igual, pero el programa lo advierte."""
+    datos = preferencias.TAMANOS_QR["firmaec"]
+    lado = ap.calcular_lado_qr(payload, datos["rect"], proporcion=datos["proporcion"])
     assert ap.evaluar_legibilidad_qr(payload, lado)["legible"] is False
 
 
-def test_el_modo_caja_llena_el_recuadro(payload):
-    """Es el comportamiento del firmador oficial: el tamaño lo decide la caja."""
-    caja = (0, 0, 400, 60)
-    lado = ap.calcular_lado_qr(payload, caja, mm_por_modulo=None)
-    disponible = (caja[3] - caja[1]) - 2 * (ap.BORDE + ap.SEPARACION)
-    assert lado == disponible
+def test_el_qr_ocupa_casi_todo_el_alto_del_recuadro(payload):
+    """El QR debe llenar el recuadro, no quedar a media caja. Era el síntoma de
+    que pyHanko reescalaba el bloque entero por unos pocos puntos de más."""
+    for alto in (40, 60, 112):
+        caja = (0, 0, 400, alto)
+        lado = ap.calcular_lado_qr(payload, caja)
+        assert lado / alto > 0.75, f"QR a {lado:.0f} pt en una caja de {alto}"
 
 
-def test_el_modo_caja_igual_avisa_cuando_queda_ilegible(payload):
-    lado = ap.calcular_lado_qr(payload, (0, 0, 400, 40), mm_por_modulo=None)
+def test_un_recuadro_mas_grande_da_un_qr_mas_grande(payload):
+    chico = ap.calcular_lado_qr(payload, (0, 0, 200, 50))
+    grande = ap.calcular_lado_qr(payload, (0, 0, 400, 120))
+    assert grande > chico * 2
+
+
+def test_en_un_recuadro_chico_igual_avisa_que_no_se_lee(payload):
+    lado = ap.calcular_lado_qr(payload, (0, 0, 400, 40))
     assert ap.evaluar_legibilidad_qr(payload, lado)["legible"] is False

@@ -206,7 +206,7 @@ def crear_app(
                 ubicacion=ubicacion,
                 pie=pie,
                 posicion_qr=posicion_qr,
-                mm_por_modulo=preferencias.ajustes_qr(dir_estado)["mm_por_modulo"],
+                proporcion_qr=preferencias.ajustes_qr(dir_estado)["proporcion"],
                 visible=visible,
                 timestamper=sellador,
             )

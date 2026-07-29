@@ -67,7 +67,7 @@ MODULOS_MARGEN = 4
 #: como el firmador oficial: además de parecerse, evita que una línea pegada al
 #: QR le coma la zona de silencio y estorbe al lector.
 BORDE = 0
-SEPARACION = 3
+SEPARACION = 2
 
 #: Píxeles por módulo del QR incrustado. Alto para que el escalado al tamaño
 #: final no coma módulos.
@@ -293,31 +293,80 @@ def evaluar_legibilidad_qr(payload: str, lado_pt: float) -> dict:
     }
 
 
+
+#: Proporción entre el lado del QR y el ancho del bloque de texto.
+#:
+#: Éste es el único parámetro que controla de verdad cómo se ve el sello, y
+#: costó llegar: pyHanko arma el contenido en tamaño natural y después lo escala
+#: ENTERO para que entre en el recuadro. Por eso los tamaños absolutos que se le
+#: pidan dan igual —el recuadro sólo fija la escala final— y lo que decide si el
+#: QR se ve grande o chico es su tamaño RELATIVO al texto que tiene al lado.
+#:
+#: Medido sobre el firmador oficial: QR de 36 pt junto a un texto de 57.6 pt,
+#: o sea 0.63. Con 0.85 el QR domina el bloque, que es como se veía el sello
+#: grande y lo que prefiere el operador.
+PROPORCION_QR_DEFECTO = 0.85
+PROPORCION_QR_FIRMAEC = 0.63
+
+
+def ancho_texto(cuerpo: float = None, pie: str = PIE_DEFAULT) -> float:
+    """Ancho del bloque de texto en su tamaño natural.
+
+    Courier es monoespaciada, así que es exactamente caracteres x 0.6 x cuerpo.
+    """
+    cuerpo = cuerpo or TAMANO_TEXTO
+    return max(len(pie), len(ENCABEZADO)) * _ANCHO_CARACTER * cuerpo
+
+
+def lado_qr_para(proporcion: float = PROPORCION_QR_DEFECTO, cuerpo: float = None) -> float:
+    """Lado natural del QR para la proporción pedida."""
+    return max(1.0, proporcion * ancho_texto(cuerpo))
+
+
+def escala_en_recuadro(
+    rect: tuple[int, int, int, int],
+    lado_qr: float,
+    lineas_nombre: int = 2,
+    cuerpo: float = None,
+    posicion_qr: str = "izquierda",
+) -> float:
+    """Cuánto va a encoger o agrandar pyHanko el bloque al meterlo en la caja.
+
+    Replica el cálculo de `QRStamp._inner_layout_natural_size`: el QR va rodeado
+    de `innsep`, el texto se pone al lado (o encima), y el conjunto se escala.
+    Saberlo es lo que permite decir el tamaño REAL del QR en el documento y no
+    el que se pidió.
+    """
+    cuerpo = cuerpo or TAMANO_TEXTO
+    ancho_txt = ancho_texto(cuerpo)
+    alto_txt = cuerpo * (2 + lineas_nombre * PROPORCION_NOMBRE)
+    qr_con_margen = lado_qr + 2 * SEPARACION
+    if posicion_qr in ("izquierda", "derecha"):
+        interno_ancho = qr_con_margen + ancho_txt
+        interno_alto = max(qr_con_margen, alto_txt)
+    else:
+        interno_ancho = max(qr_con_margen, ancho_txt)
+        interno_alto = qr_con_margen + alto_txt
+    caja_ancho = (rect[2] - rect[0]) - 2 * BORDE
+    caja_alto = (rect[3] - rect[1]) - 2 * BORDE
+    return min(caja_ancho / interno_ancho, caja_alto / interno_alto)
+
+
 def calcular_lado_qr(
     payload: str,
     rect: tuple[int, int, int, int],
     posicion_qr: str = "izquierda",
-    mm_por_modulo: float | None = None,
+    proporcion: float = PROPORCION_QR_DEFECTO,
+    lineas_nombre: int = 2,
 ) -> float:
-    """Cuánto QR entra en el recuadro, sin pasarse del tamaño necesario.
+    """Lado del QR TAL COMO va a quedar dibujado en el documento.
 
-    La orientación cambia el lado que aprieta: con el QR al costado el límite es
-    el alto del recuadro, y con el QR arriba o abajo pasa a serlo el ancho
-    disponible menos lo que ocupa el texto.
-
-    Con `mm_por_modulo=None` el QR llena el recuadro, que es lo que hace el
-    firmador oficial: el tamaño lo decide quien dibuja la caja.
+    Se pide en tamaño natural según la proporción, y después se aplica la escala
+    con que pyHanko lo va a meter en el recuadro.
     """
-    alto = (rect[3] - rect[1]) - 2 * (BORDE + SEPARACION)
-    ancho = (rect[2] - rect[0]) - 2 * (BORDE + SEPARACION)
-    if posicion_qr in ("arriba", "abajo"):
-        # Apilado: el QR comparte el alto con el texto, así que se le reserva
-        # sitio a las tres líneas del bloque.
-        alto = alto - _ALTO_TEXTO_ESTIMADO
-    disponible = min(alto, ancho)
-    if mm_por_modulo is None:
-        return max(1.0, disponible)
-    return max(1.0, min(disponible, lado_qr_ideal(payload, mm_por_modulo)))
+    natural = lado_qr_para(proporcion)
+    escala = escala_en_recuadro(rect, natural, lineas_nombre, None, posicion_qr)
+    return max(1.0, natural * escala)
 
 
 #: Alto aproximado de las tres líneas del bloque de texto, en puntos.
@@ -470,14 +519,74 @@ def _a_posicion_qr(nombre: str):
     return equivalencias[nombre]
 
 
-#: Cuerpo de las dos líneas chicas del recuadro, en puntos.
+#: Cuerpo máximo de las dos líneas chicas del recuadro, en puntos. En un
+#: recuadro chico se reduce: ver `tamano_texto_para`.
 TAMANO_TEXTO = 7
+
+#: Cuerpo mínimo. Por debajo el texto deja de leerse aunque entre.
+TAMANO_TEXTO_MINIMO = 2.6
+
+#: Cuánto del alto disponible puede ocupar el bloque de texto. El resto es aire.
+_PROPORCION_TEXTO = 0.92
+
+#: Holgura sobre el espacio disponible. Si el contenido mide EXACTAMENTE lo que
+#: la caja, cualquier redondeo del maquetador lo deja apenas afuera y pyHanko
+#: reescala todo el bloque —QR incluido— para que entre. El síntoma es un QR a
+#: media caja sin motivo aparente. Dejar un 10% libre lo evita.
+_HOLGURA = 0.9
+
+
+#: Ancho de un carácter de Courier, en múltiplos del cuerpo. Es monoespaciada,
+#: así que el ancho de una línea es exactamente `caracteres * 0.6 * cuerpo`.
+_ANCHO_CARACTER = 0.6
+
+
+def tamano_texto_para(
+    rect: tuple[int, int, int, int],
+    lineas_nombre: list[str] | None = None,
+    lado_qr: float = 0.0,
+    posicion_qr: str = POSICION_QR_DEFAULT,
+    pie: str = PIE_DEFAULT,
+) -> float:
+    """Cuerpo de la letra chica para que el bloque entre al lado del QR.
+
+    Es la diferencia que más se nota al achicar el sello. pyHanko, si el
+    contenido no entra, encoge TODO —el QR incluido— y el código queda a la
+    mitad del recuadro. El firmador oficial hace lo otro: mantiene el QR grande
+    y baja la letra (3.2 pt en un recuadro de 36 pt de alto).
+
+    Hay que mirar los dos lados. El alto manda por el apilado de las líneas
+    —el nombre va al doble de cuerpo—, pero en un recuadro apaisado el que
+    aprieta es el ANCHO: "Validar únicamente en FirmaEC." son 30 caracteres, y
+    al lado de un QR de 32 pt en una caja de 110 no entran a cualquier tamaño.
+    """
+    lineas_nombre = lineas_nombre or [""]
+    alto = (rect[3] - rect[1]) - 2 * (BORDE + SEPARACION)
+    ancho = (rect[2] - rect[0]) - 2 * (BORDE + SEPARACION)
+    if posicion_qr in ("izquierda", "derecha"):
+        ancho -= lado_qr + SEPARACION
+    else:
+        alto -= lado_qr + SEPARACION
+
+    unidades = 2 + len(lineas_nombre) * PROPORCION_NOMBRE
+    por_alto = (alto * _PROPORCION_TEXTO) / unidades
+
+    chicas = max(len(pie), len(ENCABEZADO))
+    nombre = max((len(linea) for linea in lineas_nombre), default=1) or 1
+    util = ancho * _HOLGURA
+    por_ancho = min(
+        util / (chicas * _ANCHO_CARACTER),
+        util / (nombre * _ANCHO_CARACTER * PROPORCION_NOMBRE),
+    )
+
+    return max(TAMANO_TEXTO_MINIMO, min(TAMANO_TEXTO, por_alto, por_ancho))
 
 
 def estilo_qr(
     pie: str = PIE_DEFAULT,
     tamano_qr: float | None = None,
     posicion_qr: str = POSICION_QR_DEFAULT,
+    tamano_texto: float | None = None,
 ):
     """Construye el estilo de sello equivalente al de FirmaEC.
 
@@ -489,13 +598,21 @@ def estilo_qr(
     from pyhanko.pdf_utils.text import TextBoxStyle
 
     negrita = SimpleFontEngineFactory("Courier-Bold", 0.6, COURIER_META)
+    # pyHanko escribe el cuerpo y el interlineado con %d en el flujo PDF, así
+    # que tienen que ser enteros; con un float revienta con un error que no
+    # menciona la tipografía por ningún lado.
+    cuerpo = max(2, int(round(tamano_texto or TAMANO_TEXTO)))
+    # El interlineado apenas por encima del cuerpo: con el default (igual al
+    # cuerpo) queda un hueco visible entre las dos líneas chicas y el nombre.
     return _clases_sello()(
         # El texto real lo compone el sello; esta plantilla queda como
         # descripción del bloque y para que el estilo siga siendo válido.
         stamp_text="%(pie)s\n%(encabezado)s\n%(firmante)s",
-        text_box_style=TextBoxStyle(font_size=TAMANO_TEXTO),
+        text_box_style=TextBoxStyle(font_size=cuerpo, leading=cuerpo),
         estilo_nombre=TextBoxStyle(
-            font=negrita, font_size=int(TAMANO_TEXTO * PROPORCION_NOMBRE)
+            font=negrita,
+            font_size=int(cuerpo * PROPORCION_NOMBRE),
+            leading=int(cuerpo * PROPORCION_NOMBRE),
         ),
         qr_position=_a_posicion_qr(posicion_qr),
         qr_inner_size=int(tamano_qr) if tamano_qr else None,

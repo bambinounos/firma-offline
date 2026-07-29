@@ -112,7 +112,7 @@ def _ajustes_qr(args) -> dict:
         ancho = base["rect"][2] - base["rect"][0]
         alto = base["rect"][3] - base["rect"][1]
         ajustes = {
-            "mm_por_modulo": base["mm_por_modulo"],
+            "proporcion": base["proporcion"],
             "rect": (555 - ancho, 20, 555, 20 + alto),
         }
     return ajustes
@@ -233,7 +233,7 @@ def cmd_firmar(args) -> int:
                      else args.validar_con),
         visible=not args.invisible,
         posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
-        mm_por_modulo=ajustes["mm_por_modulo"],
+        proporcion_qr=ajustes["proporcion"],
         timestamper=_construir_timestamper(args),
     )
     sellado.anotar_pendiente(DIR_ESTADO, resultado)
@@ -276,7 +276,7 @@ def cmd_firmar_lote(args) -> int:
                      else args.validar_con),
         visible=not args.invisible,
         posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
-        mm_por_modulo=ajustes["mm_por_modulo"],
+        proporcion_qr=ajustes["proporcion"],
         timestamper=_construir_timestamper(args),
     )
     for item in resultados:

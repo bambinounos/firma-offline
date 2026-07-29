@@ -82,7 +82,7 @@ def firmar(
     validar_con: str = ap.URL_VALIDACION,
     visible: bool = True,
     posicion_qr: str = ap.POSICION_QR_DEFAULT,
-    mm_por_modulo: float | None = ap.MM_POR_MODULO_OBJETIVO,
+    proporcion_qr: float = ap.PROPORCION_QR_DEFECTO,
     timestamper=None,
 ) -> dict:
     """Firma un PDF y devuelve el detalle de lo que hizo.
@@ -126,9 +126,18 @@ def firmar(
         spec = fields.SigFieldSpec(
             sig_field_name=campo, on_page=indice_pagina, box=rect
         )
-        lado_qr = ap.calcular_lado_qr(payload, rect, posicion_qr, mm_por_modulo)
+        lineas = ap.partir_nombre(datos.titular)
+        # `lado_qr` es el tamaño FINAL, ya con la escala del recuadro; es el que
+        # importa para saber si se va a poder escanear.
+        lado_qr = ap.calcular_lado_qr(
+            payload, rect, posicion_qr, proporcion_qr, len(lineas)
+        )
         legibilidad = ap.evaluar_legibilidad_qr(payload, lado_qr)
-        estilo = ap.estilo_qr(pie=pie, tamano_qr=lado_qr, posicion_qr=posicion_qr)
+        estilo = ap.estilo_qr(
+            pie=pie,
+            tamano_qr=ap.lado_qr_para(proporcion_qr),
+            posicion_qr=posicion_qr,
+        )
         params = ap.params_apariencia(datos.titular, payload, pie=pie)
     else:
         spec = fields.SigFieldSpec(sig_field_name=campo)

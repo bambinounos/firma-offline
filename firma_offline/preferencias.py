@@ -35,12 +35,12 @@ ARCHIVO = "preferencias.json"
 #: decodifica rasterizando la página a 100 dpi; a 0.50 mm hace falta llegar a
 #: 300 —resolución de impresión—; por debajo deja de ser confiable.
 TAMANOS_QR = {
-    "comodo": {"mm_por_modulo": 0.75, "rect": (265, 20, 555, 132)},
-    "firmaec": {"mm_por_modulo": None, "rect": (445, 30, 555, 66)},
+    "comodo": {"proporcion": 0.85, "rect": (265, 20, 555, 132)},
+    "firmaec": {"proporcion": 0.63, "rect": (445, 30, 555, 66)},
     # En "caja" manda lo que dibuje el operador; este recuadro es sólo el punto
     # de partida del primer clic, y se elige intermedio para no imponer ni el
     # grande ni el diminuto.
-    "caja": {"mm_por_modulo": None, "rect": (375, 25, 555, 95)},
+    "caja": {"proporcion": 0.85, "rect": (375, 25, 555, 95)},
 }
 TAMANO_QR_DEFECTO = "comodo"
 
@@ -106,7 +106,7 @@ def ajustes_qr(estado_dir: str | Path) -> dict:
     prefs = leer(estado_dir)
     ancho, alto = prefs["ancho_pt"], prefs["alto_pt"]
     return {
-        "mm_por_modulo": TAMANOS_QR[prefs["tamano_qr"]]["mm_por_modulo"],
+        "proporcion": TAMANOS_QR[prefs["tamano_qr"]]["proporcion"],
         "rect": (_ANCLA_X - ancho, _ANCLA_Y, _ANCLA_X, _ANCLA_Y + alto),
         "ancho_pt": ancho,
         "alto_pt": alto,
