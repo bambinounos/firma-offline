@@ -41,8 +41,8 @@ def crear_app(
     dir_crls: Path,
 ):
     from .. import (
-        FirmaError, certificados, pdf_firma, reloj, sellado, tsa_interna,
-        verificacion,
+        FirmaError, certificados, pdf_firma, preferencias, reloj, sellado,
+        tsa_interna, verificacion,
     )
     from .. import apariencia as ap
     from .plantilla import pagina
@@ -201,6 +201,9 @@ def crear_app(
                 ubicacion=ubicacion,
                 pie=pie,
                 posicion_qr=posicion_qr,
+                mm_por_modulo=preferencias.TAMANOS_QR[
+                    preferencias.leer(dir_estado)["tamano_qr"]
+                ],
                 visible=visible,
                 timestamper=sellador,
             )
@@ -279,6 +282,8 @@ def crear_app(
             interna=tsa_interna.informacion(dir_estado),
             confianza=confianza.estado(dir_raices),
             crls=confianza.antiguedad_crls(dir_crls),
+            prefs=preferencias.leer(dir_estado),
+            tamanos_qr=preferencias.DESCRIPCIONES_QR,
         )
 
     @app.post("/configuracion")
@@ -289,8 +294,10 @@ def crear_app(
         interna_organizacion: str = Form(""),
         interna_pais: str = Form("EC"),
         crear_interna: bool = Form(False),
+        tamano_qr: str = Form(""),
     ):
         sellado.configurar_tsa(dir_estado, tsa_url, tsa_usuario)
+        preferencias.guardar(dir_estado, tamano_qr=tamano_qr or None)
         if crear_interna or tsa_interna.existe(dir_estado):
             # Cambiar el texto exige regenerar el certificado: el nombre vive
             # adentro y es lo que ve quien valide el sello.
@@ -311,6 +318,7 @@ def crear_app(
             {
                 "tsa": sellado.configuracion_tsa(dir_estado),
                 "interna": tsa_interna.informacion(dir_estado),
+                "preferencias": preferencias.leer(dir_estado),
             }
         )
 

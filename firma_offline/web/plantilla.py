@@ -412,7 +412,14 @@ function mostrar(mensaje, clase) {{
 """
 
 
-def pagina_configuracion(tsa: dict, interna: dict, confianza: dict, crls: dict) -> str:
+def pagina_configuracion(
+    tsa: dict,
+    interna: dict,
+    confianza: dict,
+    crls: dict,
+    prefs: dict | None = None,
+    tamanos_qr: dict | None = None,
+) -> str:
     """Página de ajustes globales.
 
     Lo que se configura acá vale para todas las firmas; lo del formulario de
@@ -428,6 +435,15 @@ def pagina_configuracion(tsa: dict, interna: dict, confianza: dict, crls: dict) 
         if crls.get("total")
         else "Sin listas guardadas: sin internet no se puede comprobar revocación."
     )
+    elegido = (prefs or {}).get("tamano_qr", "comodo")
+    opciones_qr = "".join(
+        f'<label style="font-weight:400"><input type="radio" name="tamano_qr" '
+        f'value="{html.escape(clave)}" style="width:auto" '
+        f'{"checked" if clave == elegido else ""}> '
+        f'<strong>{html.escape(clave)}</strong> — {html.escape(texto)}</label>'
+        for clave, texto in (tamanos_qr or {}).items()
+    )
+
     return f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -455,6 +471,11 @@ def pagina_configuracion(tsa: dict, interna: dict, confianza: dict, crls: dict) 
 <p class="sub"><a href="/">← Volver a firmar</a></p>
 
 <form id="cfg">
+  <h2>Tamaño del QR</h2>
+  <p class="nota">Vale para todas las firmas. El recuadro se sigue dibujando con
+  el ratón; esto decide cuánto de ese recuadro ocupa el QR.</p>
+  {opciones_qr}
+
   <h2>Autoridad de sellado externa</h2>
   <p class="nota">La que contrataste (Uanataca, Security Data, ANF…). Te entregan
   la dirección, el usuario y la clave al comprar el paquete de sellos; no tienen

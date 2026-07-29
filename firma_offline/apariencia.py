@@ -260,9 +260,10 @@ def modulos_qr(payload: str) -> int:
     return codigo.modules_count + 2 * MODULOS_MARGEN
 
 
-def lado_qr_ideal(payload: str) -> float:
-    """Lado en puntos para que cada módulo mida `MM_POR_MODULO_OBJETIVO`."""
-    return modulos_qr(payload) * MM_POR_MODULO_OBJETIVO * _PT_POR_MM
+def lado_qr_ideal(payload: str, mm_por_modulo: float | None = None) -> float:
+    """Lado en puntos para que cada módulo mida los milímetros pedidos."""
+    objetivo = MM_POR_MODULO_OBJETIVO if mm_por_modulo is None else mm_por_modulo
+    return modulos_qr(payload) * objetivo * _PT_POR_MM
 
 
 def evaluar_legibilidad_qr(payload: str, lado_pt: float) -> dict:
@@ -296,12 +297,16 @@ def calcular_lado_qr(
     payload: str,
     rect: tuple[int, int, int, int],
     posicion_qr: str = "izquierda",
+    mm_por_modulo: float | None = None,
 ) -> float:
     """Cuánto QR entra en el recuadro, sin pasarse del tamaño necesario.
 
     La orientación cambia el lado que aprieta: con el QR al costado el límite es
     el alto del recuadro, y con el QR arriba o abajo pasa a serlo el ancho
     disponible menos lo que ocupa el texto.
+
+    Con `mm_por_modulo=None` el QR llena el recuadro, que es lo que hace el
+    firmador oficial: el tamaño lo decide quien dibuja la caja.
     """
     alto = (rect[3] - rect[1]) - 2 * (BORDE + SEPARACION)
     ancho = (rect[2] - rect[0]) - 2 * (BORDE + SEPARACION)
@@ -309,7 +314,10 @@ def calcular_lado_qr(
         # Apilado: el QR comparte el alto con el texto, así que se le reserva
         # sitio a las tres líneas del bloque.
         alto = alto - _ALTO_TEXTO_ESTIMADO
-    return max(1.0, min(alto, ancho, lado_qr_ideal(payload)))
+    disponible = min(alto, ancho)
+    if mm_por_modulo is None:
+        return max(1.0, disponible)
+    return max(1.0, min(disponible, lado_qr_ideal(payload, mm_por_modulo)))
 
 
 #: Alto aproximado de las tres líneas del bloque de texto, en puntos.

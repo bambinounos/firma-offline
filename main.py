@@ -97,6 +97,16 @@ def _resolver_marca(args):
     )
 
 
+def _densidad_qr(args):
+    """Milímetros por módulo según la preferencia guardada o la bandera."""
+    from firma_offline import preferencias
+
+    nombre = getattr(args, "qr_tamano", None) or preferencias.leer(DIR_ESTADO)[
+        "tamano_qr"
+    ]
+    return preferencias.TAMANOS_QR.get(nombre, preferencias.TAMANOS_QR["comodo"])
+
+
 def _construir_timestamper(args):
     """Sellador RFC-3161 sólo si el operador lo pidió explícitamente.
 
@@ -211,6 +221,7 @@ def cmd_firmar(args) -> int:
                      else args.validar_con),
         visible=not args.invisible,
         posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
+        mm_por_modulo=_densidad_qr(args),
         timestamper=_construir_timestamper(args),
     )
     sellado.anotar_pendiente(DIR_ESTADO, resultado)
@@ -252,6 +263,7 @@ def cmd_firmar_lote(args) -> int:
                      else args.validar_con),
         visible=not args.invisible,
         posicion_qr=args.qr_pos or apariencia.POSICION_QR_DEFAULT,
+        mm_por_modulo=_densidad_qr(args),
         timestamper=_construir_timestamper(args),
     )
     for item in resultados:
@@ -639,6 +651,11 @@ def _agregar_opciones_firma(p: argparse.ArgumentParser) -> None:
     p.add_argument("--validar-con", dest="validar_con", default=None,
                    help="Dirección del validador que se incluye en el QR "
                         "(vacío para no incluir ninguna)")
+    p.add_argument("--qr-tamano", dest="qr_tamano", default=None,
+                   choices=["comodo", "estandar", "caja"],
+                   help="Tamaño del QR: comodo (grande), estandar (compacto) o "
+                        "caja (que llene el recuadro, como FirmaEC). Por defecto, "
+                        "lo que esté en la configuración.")
     p.add_argument("--qr-pos", dest="qr_pos", default=None,
                    choices=["izquierda", "derecha", "arriba", "abajo"],
                    help="Dónde va el QR respecto del texto (default izquierda, "
