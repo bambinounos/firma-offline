@@ -439,6 +439,7 @@ def pagina_configuracion(
     crls: dict,
     prefs: dict | None = None,
     tamanos_qr: dict | None = None,
+    rects_qr: dict | None = None,
 ) -> str:
     """Página de ajustes globales.
 
@@ -455,7 +456,10 @@ def pagina_configuracion(
         if crls.get("total")
         else "Sin listas guardadas: sin internet no se puede comprobar revocación."
     )
-    elegido = (prefs or {}).get("tamano_qr", "comodo")
+    prefs = prefs or {}
+    elegido = prefs.get("tamano_qr", "comodo")
+    prefs_ancho = prefs.get("ancho_pt", 290)
+    prefs_alto = prefs.get("alto_pt", 112)
     opciones_qr = "".join(
         f'<label style="font-weight:400"><input type="radio" name="tamano_qr" '
         f'value="{html.escape(clave)}" style="width:auto" '
@@ -463,6 +467,12 @@ def pagina_configuracion(
         f'<strong>{html.escape(clave)}</strong> — {html.escape(texto)}</label>'
         for clave, texto in (tamanos_qr or {}).items()
     )
+    # Elegir un atajo rellena las medidas, para que se vea qué implica antes de
+    # guardar.
+    medidas_atajo = {
+        clave: [datos["rect"][2] - datos["rect"][0], datos["rect"][3] - datos["rect"][1]]
+        for clave, datos in (rects_qr or {}).items()
+    }
 
     return f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
@@ -491,9 +501,26 @@ def pagina_configuracion(
 <p class="sub"><a href="/">← Volver a firmar</a></p>
 
 <form id="cfg">
-  <h2>Tamaño del QR</h2>
-  <p class="nota">Vale para todas las firmas. El recuadro se sigue dibujando con
-  el ratón; esto decide cuánto de ese recuadro ocupa el QR.</p>
+  <h2>Tamaño del sello</h2>
+  <p class="nota">FirmaEC no tiene un tamaño propio: el operador arrastra el
+  recuadro y el sello lo llena. En el mismo PDF pueden convivir una firma de
+  110x36 pt y otra de 290x112. Así que acá defines <strong>el tuyo</strong>, y
+  es el que propone el clic en la pantalla de firmar. Arrastrando siempre puedes
+  usar otro.</p>
+  <div style="display:flex;gap:1rem">
+    <div style="flex:1">
+      <label for="ancho_pt">Ancho (pt)</label>
+      <input type="number" id="ancho_pt" name="ancho_pt" min="60" max="560"
+             value="{prefs_ancho}">
+    </div>
+    <div style="flex:1">
+      <label for="alto_pt">Alto (pt)</label>
+      <input type="number" id="alto_pt" name="alto_pt" min="24" max="300"
+             value="{prefs_alto}">
+    </div>
+  </div>
+  <p class="nota">Como referencia: una hoja A4 mide 595x842 pt.</p>
+  <label style="margin-top:1rem">Atajos</label>
   {opciones_qr}
 
   <h2>Autoridad de sellado externa</h2>
@@ -540,6 +567,15 @@ def pagina_configuracion(
 </form>
 
 <script>
+const MEDIDAS = {medidas_atajo};
+document.querySelectorAll('input[name="tamano_qr"]').forEach((r) => {{
+  r.addEventListener("change", () => {{
+    const m = MEDIDAS[r.value];
+    if (!m) return;
+    document.getElementById("ancho_pt").value = m[0];
+    document.getElementById("alto_pt").value = m[1];
+  }});
+}});
 document.getElementById("cfg").addEventListener("submit", async (ev) => {{
   ev.preventDefault();
   const datos = new FormData(ev.target);

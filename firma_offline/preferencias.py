@@ -13,6 +13,12 @@ from pathlib import Path
 
 ARCHIVO = "preferencias.json"
 
+#: El sello no tiene un "tamaño de FirmaEC". En la versión 5.1.0 el operador
+#: arrastra el recuadro y el sello lo llena, así que el tamaño es el que cada
+#: quien dibuje: en el mismo PDF de referencia conviven una firma de 110x36 pt
+#: y otra de 290x112. Por eso lo que se guarda acá es el tamaño QUE TÚ ELIGES,
+#: y los modos de abajo son sólo atajos que lo rellenan.
+#:
 #: Tamaño del sello. Cada modo trae dos cosas:
 #:
 #:   mm_por_modulo  a cuántos milímetros por módulo se apunta; `None` significa
@@ -37,6 +43,15 @@ TAMANOS_QR = {
     "caja": {"mm_por_modulo": None, "rect": (375, 25, 555, 95)},
 }
 TAMANO_QR_DEFECTO = "comodo"
+
+#: Límites de lo que se puede pedir a mano, en puntos.
+ANCHO_MINIMO, ANCHO_MAXIMO = 60, 560
+ALTO_MINIMO, ALTO_MAXIMO = 24, 300
+
+#: Esquina donde se ancla el recuadro por defecto (abajo a la derecha de A4).
+#: Sólo importa cuando se firma por consola sin indicar --pos; en la web el
+#: recuadro va donde se haga clic.
+_ANCLA_X, _ANCLA_Y = 555, 20
 
 #: Nombre viejo, por si quedó guardado o en un guion.
 ALIAS_TAMANOS = {"estandar": "firmaec"}
@@ -68,19 +83,63 @@ def leer(estado_dir: str | Path) -> dict:
     tamano = ALIAS_TAMANOS.get(datos.get("tamano_qr"), datos.get("tamano_qr"))
     if tamano not in TAMANOS_QR:
         tamano = TAMANO_QR_DEFECTO
-    return {"tamano_qr": tamano}
+
+    base = TAMANOS_QR[tamano]["rect"]
+    ancho = _acotar(datos.get("ancho_pt"), base[2] - base[0], ANCHO_MINIMO, ANCHO_MAXIMO)
+    alto = _acotar(datos.get("alto_pt"), base[3] - base[1], ALTO_MINIMO, ALTO_MAXIMO)
+    return {"tamano_qr": tamano, "ancho_pt": ancho, "alto_pt": alto}
+
+
+def _acotar(valor, defecto: int, minimo: int, maximo: int) -> int:
+    try:
+        numero = int(round(float(valor)))
+    except (TypeError, ValueError):
+        return defecto
+    return max(minimo, min(maximo, numero))
 
 
 def ajustes_qr(estado_dir: str | Path) -> dict:
-    """Densidad y recuadro por defecto del modo elegido."""
-    return TAMANOS_QR[leer(estado_dir)["tamano_qr"]]
+    """Densidad y recuadro que se van a usar.
+
+    El recuadro sale del tamaño elegido, anclado abajo a la derecha de la hoja.
+    """
+    prefs = leer(estado_dir)
+    ancho, alto = prefs["ancho_pt"], prefs["alto_pt"]
+    return {
+        "mm_por_modulo": TAMANOS_QR[prefs["tamano_qr"]]["mm_por_modulo"],
+        "rect": (_ANCLA_X - ancho, _ANCLA_Y, _ANCLA_X, _ANCLA_Y + alto),
+        "ancho_pt": ancho,
+        "alto_pt": alto,
+    }
 
 
-def guardar(estado_dir: str | Path, tamano_qr: str | None = None) -> dict:
+def guardar(
+    estado_dir: str | Path,
+    tamano_qr: str | None = None,
+    ancho_pt=None,
+    alto_pt=None,
+) -> dict:
+    """Guarda el modo y, si vienen, las medidas exactas.
+
+    Cambiar de modo sin dar medidas adopta las del modo: así los atajos siguen
+    sirviendo. Dar medidas manda sobre el atajo.
+    """
     actuales = leer(estado_dir)
     tamano_qr = ALIAS_TAMANOS.get(tamano_qr, tamano_qr)
+    if tamano_qr in TAMANOS_QR and tamano_qr != actuales["tamano_qr"]:
+        base = TAMANOS_QR[tamano_qr]["rect"]
+        actuales["ancho_pt"] = base[2] - base[0]
+        actuales["alto_pt"] = base[3] - base[1]
     if tamano_qr in TAMANOS_QR:
         actuales["tamano_qr"] = tamano_qr
+    if ancho_pt is not None:
+        actuales["ancho_pt"] = _acotar(
+            ancho_pt, actuales["ancho_pt"], ANCHO_MINIMO, ANCHO_MAXIMO
+        )
+    if alto_pt is not None:
+        actuales["alto_pt"] = _acotar(
+            alto_pt, actuales["alto_pt"], ALTO_MINIMO, ALTO_MAXIMO
+        )
     ruta = _ruta(estado_dir)
     ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_text(

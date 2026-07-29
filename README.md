@@ -155,13 +155,14 @@ La firma es tuya en ambos casos —la hace tu certificado—, pero el archivo lo
 produjo este programa y el QR no va a decir lo contrario. Con `--extra-qr`
 pones otra cosa; con `--pie`, otra leyenda.
 
-El tamaño se elige en la web, en **Configuración**: `comodo` (290x112 pt, el
-default), `firmaec` (110x36 pt, idéntico al del firmador oficial) o `caja` (lo
-que dibujes). En el CLI es `--qr-tamano`.
+El tamaño se define en **Configuración**, en puntos (ancho x alto), con tres
+atajos: `comodo` (290x112), `firmaec` (110x36) y `caja` (180x70). En el CLI es
+`--qr-tamano`.
 
-El tamaño del QR no es un ajuste aparte: **lo decide el recuadro**, y el QR lo
-llena. El de FirmaEC se ve chico porque su recuadro es de 110x36 pt — a ese
-tamaño el código queda decorativo, y el programa lo advierte.
+FirmaEC no tiene un tamaño propio: el operador arrastra el recuadro y el sello
+lo llena. En un mismo PDF pueden convivir una firma de 110x36 y otra de 290x112.
+El QR se ve chico cuando el recuadro es chico — a 110x36 queda decorativo, y el
+programa lo advierte.
 
 ## Advertencias
 

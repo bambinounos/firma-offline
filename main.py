@@ -105,7 +105,17 @@ def _ajustes_qr(args) -> dict:
         "tamano_qr"
     ]
     nombre = preferencias.ALIAS_TAMANOS.get(nombre, nombre)
-    return preferencias.TAMANOS_QR.get(nombre, preferencias.TAMANOS_QR["comodo"])
+    ajustes = preferencias.ajustes_qr(DIR_ESTADO)
+    if getattr(args, "qr_tamano", None):
+        # La bandera pisa lo configurado, incluidas las medidas del atajo.
+        base = preferencias.TAMANOS_QR[nombre]
+        ancho = base["rect"][2] - base["rect"][0]
+        alto = base["rect"][3] - base["rect"][1]
+        ajustes = {
+            "mm_por_modulo": base["mm_por_modulo"],
+            "rect": (555 - ancho, 20, 555, 20 + alto),
+        }
+    return ajustes
 
 
 def _construir_timestamper(args):

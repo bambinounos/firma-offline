@@ -224,7 +224,14 @@ def resolver(
             momento=momento, modo=MODO_MANUAL, declarada=True, avisos=tuple(avisos)
         )
     else:
-        marca = Marca(momento=reloj_equipo, modo=modo, avisos=tuple(avisos))
+        momento = reloj_equipo
+        if huso_minutos is not None:
+            # Mismo instante, expresado en la zona del operador. El contenedor
+            # corre en UTC y sin esto la firma queda con "+00:00": el instante
+            # es correcto, pero quien lea el documento ve una hora que no es la
+            # de su reloj y parece un error.
+            momento = momento.astimezone(timezone(timedelta(minutes=huso_minutos)))
+        marca = Marca(momento=momento, modo=modo, avisos=tuple(avisos))
 
     _guardar_ultima_hora(ruta_estado, max(reloj_equipo, ultima or reloj_equipo))
     return marca

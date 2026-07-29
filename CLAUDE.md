@@ -111,10 +111,18 @@ visible. Por eso `pdf_firma._firmador_con_fecha` interviene ahí y no en cada un
 Si alguien "arregla" sólo una, el documento muestra dos fechas distintas.
 
 **El huso horario del operador no es el del servidor.** El contenedor corre en
-UTC. Una fecha declarada sin zona (`2026-07-14 14:45:00`) se grababa como UTC,
-o sea cinco horas corrida. La web manda el desfase del navegador y
-`reloj.parsear_fecha` lo usa; una fecha con huso explícito sigue mandando sobre
-él. Pasó de verdad y corrompió una firma.
+UTC, y eso rompe DOS cosas distintas:
+
+1. Una fecha declarada sin zona (`2026-07-14 14:45:00`) se grababa como UTC, o
+   sea cinco horas corrida. Eso sí es un dato mal guardado.
+2. Una fecha tomada del reloj quedaba escrita con `+00:00`. El instante es
+   correcto, pero quien lee el documento ve una hora que no es la de su reloj y
+   parece un error.
+
+La web manda el desfase del navegador (`huso_minutos`) y `reloj.resolver` lo usa
+para ambos casos: en modo manual fija la zona de la fecha escrita, y en modo
+sistema convierte el instante a la zona del operador sin moverlo. Una fecha con
+huso explícito sigue mandando sobre todo. Los dos casos pasaron de verdad.
 
 **El `.p12` ecuatoriano trae DOS pares de llaves.** El Banco Central emite un
 "Encryption Certificate" (`key_encipherment`) y un "Verification Certificate"
@@ -172,12 +180,14 @@ reconstruye la caché.
 pyHanko lo carga sólo al pedir el sello. Sin él, el sellado falla con
 `ImportError` justo cuando hay internet y el operador está apurado.
 
-**El tamaño del QR lo decide el recuadro, no una densidad.** Se intentó primero
-con milímetros por módulo y quedó mal: el QR de FirmaEC es chico porque su caja
-es de 110x36 pt (medido sobre un PDF real de la 5.1.0) y el código la llena, no
-porque use otra densidad. Por eso cada modo de `preferencias.TAMANOS_QR` trae
-`rect` además de `mm_por_modulo`, y ese `rect` es el que propone el clic en la
-web. A tamaño FirmaEC el QR queda a 0.17 mm por módulo —ilegible, igual que el
+**El tamaño del QR lo decide el recuadro, no una densidad — y FirmaEC no tiene
+un tamaño propio.** Se intentó primero con milímetros por módulo y quedó mal:
+el QR de FirmaEC es chico porque su caja es chica y el código la llena. Después
+se fijó "el tamaño de FirmaEC" en 110x36, que también era erróneo: ése era el
+recuadro de UN documento. En el mismo PDF de referencia conviven una firma de
+110x36 y otra de 290x112, ambas hechas con la 5.1.0. El tamaño lo elige quien
+arrastra. Por eso lo que se guarda en `preferencias` es `ancho_pt`/`alto_pt` —
+el tamaño del operador— y los modos de `TAMANOS_QR` son atajos que los rellenan. A tamaño FirmaEC el QR queda a 0.17 mm por módulo —ilegible, igual que el
 original—, y `apariencia.evaluar_legibilidad_qr` lo advierte en los tres modos
 en vez de entregarlo en silencio.
 

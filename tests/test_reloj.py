@@ -131,3 +131,17 @@ def test_la_fecha_manual_admite_segundos(tmp_path):
     assert (marca.momento.hour, marca.momento.minute, marca.momento.second) == (
         21, 47, 33,
     )
+
+
+def test_la_hora_del_equipo_se_muestra_en_la_zona_del_operador(tmp_path):
+    """El contenedor corre en UTC. El instante siempre fue correcto, pero la
+    firma quedaba escrita con '+00:00' y quien la leía veía una hora que no era
+    la de su reloj."""
+    marca = reloj.resolver(estado_dir=tmp_path, huso_minutos=-300)
+    assert marca.momento.utcoffset() == timedelta(hours=-5)
+
+
+def test_convertir_la_zona_no_cambia_el_instante(tmp_path):
+    con_zona = reloj.resolver(estado_dir=tmp_path, huso_minutos=-300).momento
+    sin_zona = reloj.resolver(estado_dir=tmp_path).momento
+    assert abs((con_zona - sin_zona).total_seconds()) < 2

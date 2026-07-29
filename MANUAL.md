@@ -102,16 +102,21 @@ escribe la clave al momento de firmar; no se guarda.
 Enlace *Configuración*, arriba a la derecha. Lo que se ajusta ahí vale para
 todas las firmas.
 
-**Tamaño del QR**
+**Tamaño del sello** — ancho y alto en puntos. Es el que propone el clic en la
+pantalla de firmar; arrastrando siempre puedes usar otro.
 
-| Opción | Recuadro | Cuándo conviene |
+FirmaEC no tiene un tamaño propio: el operador arrastra el recuadro y el sello
+lo llena. En un mismo PDF pueden convivir una firma de 110×36 pt y otra de
+290×112. Por eso acá defines **el tuyo**. Como referencia, una hoja A4 mide
+595×842 pt.
+
+Hay tres atajos que rellenan las medidas:
+
+| Atajo | Recuadro | Cómo queda |
 |---|---|---|
-| **cómodo** | 290×112 pt | Por defecto. Se escanea de lejos y en pantalla, sin acercar el teléfono. |
-| **firmaec** | 110×36 pt | Idéntico al del firmador oficial. Discreto, pero a ese tamaño el QR queda decorativo: ni el de FirmaEC se escanea sin ampliarlo mucho. |
-| **caja** | 180×70 pt | Tú decides arrastrando. El QR llena lo que dibujes, y los clics siguientes reutilizan esa medida. |
-
-El tamaño del QR no es una configuración aparte: **lo decide el recuadro**. El
-QR de FirmaEC se ve chico porque su recuadro es chico y el código lo llena.
+| **cómodo** | 290×112 pt | El QR se escanea de lejos y en pantalla. |
+| **firmaec** | 110×36 pt | Igual al del PDF de referencia. A ese tamaño el QR queda decorativo: ni el de FirmaEC se escanea sin ampliarlo mucho. |
+| **caja** | 180×70 pt | Intermedio. El QR llena lo que dibujes y los clics siguientes reutilizan esa medida. |
 
 **Autoridad de sellado externa** — la contratada.
 

@@ -178,9 +178,11 @@ def crear_app(
                 modo=modo_fecha,
                 fecha_manual=fecha or None,
                 estado_dir=dir_estado,
-                # El contenedor casi siempre corre en UTC; sin el desfase del
-                # navegador, la hora que escribe el operador se grabaría
-                # corrida cinco horas.
+                # El contenedor casi siempre corre en UTC. Sin el desfase del
+                # navegador, una fecha declarada se grabaría corrida cinco
+                # horas, y una tomada del reloj quedaría escrita en UTC: el
+                # instante correcto, pero mostrado en una zona que no es la del
+                # operador.
                 huso_minutos=huso_minutos,
             )
             if sello_interno:
@@ -285,6 +287,7 @@ def crear_app(
             crls=confianza.antiguedad_crls(dir_crls),
             prefs=preferencias.leer(dir_estado),
             tamanos_qr=preferencias.DESCRIPCIONES_QR,
+            rects_qr=preferencias.TAMANOS_QR,
         )
 
     @app.post("/configuracion")
@@ -296,9 +299,16 @@ def crear_app(
         interna_pais: str = Form("EC"),
         crear_interna: bool = Form(False),
         tamano_qr: str = Form(""),
+        ancho_pt: str = Form(""),
+        alto_pt: str = Form(""),
     ):
         sellado.configurar_tsa(dir_estado, tsa_url, tsa_usuario)
-        preferencias.guardar(dir_estado, tamano_qr=tamano_qr or None)
+        preferencias.guardar(
+            dir_estado,
+            tamano_qr=tamano_qr or None,
+            ancho_pt=ancho_pt or None,
+            alto_pt=alto_pt or None,
+        )
         if crear_interna or tsa_interna.existe(dir_estado):
             # Cambiar el texto exige regenerar el certificado: el nombre vive
             # adentro y es lo que ve quien valide el sello.
