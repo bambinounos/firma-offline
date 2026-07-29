@@ -65,6 +65,21 @@ def test_fecha_del_qr_lleva_dos_puntos_en_el_huso():
     assert ap.fecha_para_qr(momento) == "2026-07-28T09:15:00-05:00"
 
 
+def test_la_fecha_del_qr_lleva_microsegundos_cuando_los_hay():
+    """FirmaEC escribe nanosegundos porque Java los guarda; Python llega a
+    microsegundos y se escriben los seis que realmente tiene."""
+    momento = datetime(
+        2026, 7, 28, 18, 7, 26, 980775, tzinfo=timezone(timedelta(hours=-5))
+    )
+    assert ap.fecha_para_qr(momento) == "2026-07-28T18:07:26.980775-05:00"
+
+
+def test_una_fecha_declarada_al_segundo_no_inventa_decimales():
+    """Un `.000000` sugeriría una precisión que la fecha declarada no tiene."""
+    momento = datetime(2026, 7, 28, 14, 45, 0, tzinfo=timezone(timedelta(hours=-5)))
+    assert "." not in ap.fecha_para_qr(momento)
+
+
 def test_descomponer_es_la_inversa_de_construir():
     payload = ap.construir_payload_qr("ANA LOPEZ", "Razon X", "Quito",
                                       "2026-07-28T09:15:00-05:00", "nota")

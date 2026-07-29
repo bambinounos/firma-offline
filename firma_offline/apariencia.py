@@ -81,8 +81,15 @@ def fecha_para_qr(momento) -> str:
 
     Verificado leyendo un QR generado por el firmador oficial. `strftime('%z')`
     daría `-0500` sin los dos puntos, que es parecido pero no igual.
+
+    Sobre la fracción de segundo: FirmaEC escribe nueve dígitos porque Java
+    guarda la hora con precisión de nanosegundo. Python llega a microsegundos,
+    así que se escriben seis — rellenar tres ceros más sería fingir precisión.
+    Y cuando la fracción es cero (una fecha declarada a mano, por ejemplo) no se
+    escribe nada, en vez de un `.000000` que sugiere una exactitud inexistente.
+    De eso se encarga `isoformat()` por defecto.
     """
-    return momento.isoformat(timespec="seconds")
+    return momento.isoformat()
 
 
 def a_ascii(texto: str) -> str:
