@@ -10,6 +10,35 @@ acostumbrado— sin pedirle nada a nadie.
 
 👉 **¿Sólo quieres usarlo?** Ve al [manual de usuario](MANUAL.md).
 
+## Hecho en Linux, y funciona mejor ahí
+
+Corre en Windows y en Mac con Docker Desktop, y los comandos son los mismos.
+Pero conviene decirlo derecho: **en Linux funciona mejor**, y no es una frase de
+compromiso. Son tres diferencias concretas y comprobables.
+
+**El token USB.** Este programa firma con archivos `.p12`, y esa decisión se
+tomó justamente porque un token PKI conectado por USB **no se puede pasar a un
+contenedor en Docker Desktop** de Windows o Mac. En Linux sí: `--device` sobre
+`/dev/bus/usb` más `pcscd` y el token queda disponible adentro. Si algún día
+esto soporta tokens, va a ser una función que en los otros sistemas no existe.
+
+**Los permisos de la llave.** La llave de la autoridad de sellado interna se
+guarda con `chmod 600` — sólo su dueño la lee. En un montaje de Windows esos
+permisos POSIX no se aplican: el archivo queda accesible a cualquier proceso del
+usuario. La llave que firma tus documentos merece esa protección.
+
+**Lo que está probado.** Los 102 tests corren en Linux, y en Linux se midieron
+todas las comparaciones contra el firmador oficial. Windows *debería* funcionar
+—no hay nada específico del sistema en el código— pero **no está verificado en
+una máquina Windows**. Preferimos decirlo a insinuar lo contrario.
+
+Y hay una razón que no es técnica, y también la decimos: este proyecto existe
+porque existe el software libre. pyHanko, Python, Docker, las herramientas con
+las que se leyó el formato del PDF — todo eso es de alguien que lo regaló. Que
+la firma electrónica de un país no dependa de que un servidor esté arriba es,
+en el fondo, la misma idea. Si esto te sirve y todavía no usas Linux, es un buen
+momento para probarlo.
+
 ## Para qué es, y para qué no
 
 **Esto no busca reemplazar a FirmaEC.** FirmaEC es la herramienta oficial, es

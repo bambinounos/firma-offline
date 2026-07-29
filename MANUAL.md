@@ -61,12 +61,17 @@ tar czf firma-offline.tgz --exclude=.venv --exclude=.git \
 
 ### En Windows
 
-Funciona igual, con Docker Desktop (que usa WSL2). Los comandos son los mismos;
-la única diferencia es abrirlos desde PowerShell en vez de una terminal Linux.
+Funciona, con Docker Desktop. Los comandos son los mismos; la única diferencia
+es abrirlos desde PowerShell en vez de una terminal Linux.
 
-Que sólo acepte archivos `.p12` es justamente lo que lo hace portable: un token
-USB no se puede pasar al contenedor en Docker Desktop, y ese sí habría atado el
-programa a Linux.
+Dicho eso, **en Linux funciona mejor** y conviene saber por qué:
+
+- Un **token USB** no se puede pasar al contenedor en Docker Desktop. En Linux
+  sí. Por eso este programa firma con archivos `.p12`.
+- Los **permisos de la llave** del sello interno (`chmod 600`, sólo su dueño la
+  lee) no se aplican en un montaje de Windows.
+- Todo lo que se probó y se midió acá se hizo **en Linux**. Windows debería
+  andar igual, pero no está verificado en una máquina Windows.
 
 ---
 
