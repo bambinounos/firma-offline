@@ -279,7 +279,24 @@ su v1.109. Un cambio que rompa `certificados.cargar()`, `reloj.resolver()` o
 3. Cuando el operador contrate sellos de tiempo, cargar la dirección, usuario y
    clave de la autoridad en Configuración y probar un sello acreditado de
    verdad. Las acreditadas no publican endpoint: lo entregan al contratar.
-4. El bloque de texto tiene algo más de aire entre las líneas chicas y el
+4. **`estado/web/` no se limpia nunca y ahora crece más rápido.** Cada PDF que
+   se sube por la web deja `estado/web/<uuid>/original.pdf` para siempre; nada
+   lo borra. Antes se acumulaba de a un documento por vez, pero desde que se
+   pueden soltar varios de golpe se llena de a tandas (en el volumen del
+   operador ya había 16 carpetas sólo de pruebas). No es urgente —son unos
+   pocos MB— pero con uso diario crece sin techo.
+   La solución razonable son unas quince líneas: barrer **al crear la app** las
+   carpetas de más de doce horas. Al arrancar y no en cada subida, para que
+   nunca compita con una sesión viva; doce horas porque es más de una jornada y
+   así no toca algo en uso. Tolerante a fallos, como `sellado.anotar_pendiente`:
+   que no se pueda borrar una carpeta no puede impedir que la web arranque.
+   Ojo: `_ruta_trabajo` devuelve 404 si la carpeta no está, así que si el
+   barrido alcanza a una sesión abierta el operador ve "Documento no
+   encontrado". Conviene reescribir ese mensaje a algo como "ese documento ya no
+   está en el servidor; vuelve a soltarlo".
+   Borrar al firmar **no** alcanza: la cola vive sólo en el navegador, así que
+   una recarga a mitad de tanda deja las carpetas huérfanas y sin dueño.
+5. El bloque de texto tiene algo más de aire entre las líneas chicas y el
    nombre que el del firmador oficial. Es el apilado de dos cajas de texto
    (pyHanko admite una sola tipografía por caja).
 
