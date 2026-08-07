@@ -73,7 +73,7 @@ python main.py confianza-actualizar --jar ruta/firmador-jar-with-dependencies.ja
 # Web local
 python main.py web        # 127.0.0.1:8091
 
-pytest tests/ -q          # 99 tests, sin red
+pytest tests/ -q          # 115 tests, sin red
 ```
 
 Casi todos aceptan `--json` para que otro programa los orqueste.
@@ -209,6 +209,46 @@ arrastra. Por eso lo que se guarda en `preferencias` es `ancho_pt`/`alto_pt` —
 el tamaño del operador— y los modos de `TAMANOS_QR` son atajos que los rellenan. A tamaño FirmaEC el QR queda a 0.17 mm por módulo —ilegible, igual que el
 original—, y `apariencia.evaluar_legibilidad_qr` lo advierte en los tres modos
 en vez de entregarlo en silencio.
+
+**La dirección de la autoridad de sellado se guarda al recibirla, no al
+terminar.** Es una preferencia, no un resultado. Sin red el sellado falla —que
+es el caso normal acá— y es justo ahí donde el programa invita a firmar sin
+sello y agregarlo después; si la dirección se perdiera en ese camino, ese
+"después" obligaría a escribirla de nuevo. Además, en `guardar_configuracion` el
+campo **ausente y el campo vacío significan cosas distintas**: vacío es
+"bórrala" (el formulario siempre manda el campo, así que borrarlo a mano es una
+orden), ausente es "no vengo a tocar eso". Con el default en `""` un guardado
+que sólo cambiaba el tamaño del sello borraba la dirección en silencio. Los dos
+casos pasaron de verdad.
+
+**En la cola de la web, uno marca y todos heredan.** Es la semántica de
+`pdf_firma.firmar_lote` —"la misma posición y los mismos datos"— y su política
+de errores también: un documento que falla no detiene a los demás. Dibujar el
+recuadro estando activo un documento lo **ancla**; mientras nadie haya anclado
+otro, ese recuadro manda para toda la cola. La miniatura de cada renglón dibuja
+la hoja con el sello en su posición real, y no es adorno: el modo de fallar de
+este flujo es corregir un documento, olvidarse, y despachar veinte con uno
+descolocado. La miniatura lo delata sin abrirlo.
+
+**El velo del arrastre lleva `pointer-events: none`, igual que `#marco`.** Si
+recibiera el puntero taparía `#vista` y no se podría colocar el sello. Y el
+`preventDefault` va en `dragover` **y** en `drop`: sin el primero no llega el
+`drop`, y sin el segundo el navegador abre el PDF soltado. Como la cola vive
+sólo en memoria, esa navegación no pierde un archivo: pierde todo el trabajo.
+El contador de profundidad existe porque `dragenter`/`dragleave` disparan por
+cada hijo del DOM; sin él el velo parpadea al cruzar el formulario.
+
+**`-1` es "la última página" para el motor, pero no para el rasterizador.**
+`pdf_firma.firmar` lo entiende; `GET /documento/{sesion}/pagina/-1` da 404. Por
+eso la vista previa lo resuelve en el navegador contra el documento activo, y al
+firmar se manda `-1` crudo. Es lo que hace que una cola de anexos de distinto
+largo no falle en el más corto.
+
+**La página entera vive dentro de un f-string.** Cada `{` y `}` de JavaScript y
+de CSS va doblado. Una llave sin doblar no la atrapa pyflakes —el JS es una
+cadena— ni ningún test de la librería: revienta al renderizar, en la cara del
+operador. `tests/test_web.py` tiene la comprobación tonta que lo cubre
+(`assert "{{" not in salida`), y es el test más valioso de ese archivo.
 
 **En la web, un arrastre nunca se pierde.** Había un mínimo de 20 pt que
 descartaba el recuadro en silencio: el operador arrastraba, soltaba y el marco
