@@ -65,7 +65,20 @@ def pagina(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>firma-offline</title>
 <style>
-  :root {{ color-scheme: light dark; }}
+  :root {{ color-scheme: light dark;
+           --tinta: #1a56db;   /* acción, y «acá cae algo»: es el dashed del marco */
+           --alerta: #d97706;
+           --falla: #dc2626;
+           --hecho: #059669;
+           --tenue: #666;
+           --linea: #bbb;
+           /* Monoespaciada del sistema, sin pedirle una tipografía a nadie. Se
+              usa sólo para los nombres de los documentos en cola: distinguir
+              anexo_01_tecnico de anexo_01_teenico es comparar, no leer, y en
+              columna la diferencia salta. Además el sello que produce este
+              programa va en Courier, así que la monoespaciada ya es la voz del
+              producto en el papel. */
+           --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }}
   body {{ font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem;
          max-width: 1100px; margin-inline: auto; line-height: 1.5; }}
   h1 {{ font-size: 1.4rem; margin: 0 0 .25rem; }}
@@ -106,6 +119,68 @@ def pagina(
   .ok {{ border-left-color: #059669; background: rgba(5,150,105,.08); }}
   code {{ font-size: .85em; }}
   .oculto {{ display: none; }}
+
+  /* --- La cola de documentos --------------------------------------------- */
+  #zona {{ border: 2px dashed var(--linea); border-radius: 6px; padding: 1rem;
+           text-align: center; color: var(--tenue); font-size: .9rem; }}
+  #zona.vacia {{ padding: 1.6rem 1rem; }}
+  #zona b {{ color: inherit; }}
+  #elegir {{ background: none; border: 0; color: var(--tinta); font: inherit;
+             text-decoration: underline; cursor: pointer; width: auto;
+             padding: 0; margin: 0; font-weight: 600; }}
+  #lista {{ margin: .6rem 0 0; }}
+  .doc {{ display: flex; align-items: center; gap: .55rem; text-align: left;
+          border-left: 3px solid var(--linea); padding: .35rem .5rem;
+          margin-bottom: 2px; cursor: pointer; background: transparent;
+          color: inherit; }}
+  .doc:hover {{ background: rgba(127,127,127,.10); }}
+  .doc.activo {{ background: rgba(26,86,219,.10); }}
+  .doc .num {{ font-family: var(--mono); font-size: .8rem; color: var(--tenue);
+               flex: none; }}
+  .doc .nombre {{ font-family: var(--mono); font-size: .82rem; flex: 1 1 auto;
+                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                  min-width: 0; }}
+  .doc .estado {{ font-size: .78rem; color: var(--tenue); flex: none; }}
+  .doc .estado a {{ color: var(--hecho); }}
+  .doc.firmando {{ border-left-color: var(--tinta); }}
+  .doc.firmado {{ border-left-color: var(--hecho); }}
+  .doc.fallo {{ border-left-color: var(--falla); }}
+  .doc.fallo .estado {{ color: var(--falla); }}
+  .doc button.quitar {{ width: auto; margin: 0; padding: 0 .25rem; border: 0;
+                        background: none; color: var(--tenue); font-size: 1rem;
+                        line-height: 1; cursor: pointer; flex: none; }}
+
+  /* La hoja en miniatura con el sello donde va a caer de verdad. No es adorno:
+     con veinte anexos, es lo único que delata al que quedó en otra posición
+     sin tener que abrirlo uno por uno. */
+  .mini {{ position: relative; width: 15px; height: 19px; flex: none;
+           border: 1px solid var(--linea); border-radius: 1px; }}
+  .mini i {{ position: absolute; background: var(--tinta); opacity: .30;
+             min-width: 2px; min-height: 2px; }}
+  .doc.anclado .mini {{ border-color: var(--tinta); }}
+  .doc.anclado .mini i {{ opacity: .95; }}
+
+  /* --- El velo de arrastre ----------------------------------------------- */
+  /* pointer-events: none es obligatorio, no cosmético: sin él el velo se queda
+     encima de la imagen y le roba el pointerdown al arrastre que coloca el
+     sello. Mismo cuidado que ya tiene #marco. */
+  #velo {{ position: fixed; inset: 0; z-index: 10; pointer-events: none;
+           display: flex; align-items: center; justify-content: center;
+           background: rgba(26,86,219,.10); opacity: 0;
+           transition: opacity .12s ease; }}
+  #velo.visible {{ opacity: 1; }}
+  #velo div {{ border: 2px dashed var(--tinta); border-radius: 8px;
+               padding: 1.5rem 2.5rem; font-weight: 600; color: var(--tinta);
+               background: Canvas; }}
+
+  .doc.firmando {{ animation: latido 1.1s ease-in-out infinite; }}
+  @keyframes latido {{ 50% {{ border-left-color: var(--linea); }} }}
+  /* Después de la animación a propósito: con la misma especificidad gana la
+     última regla, así que puesto antes esto no apagaría nada. */
+  @media (prefers-reduced-motion: reduce) {{
+    #velo {{ transition: none; }}
+    .doc.firmando {{ animation: none; }}
+  }}
 </style>
 </head>
 <body>
@@ -116,8 +191,13 @@ def pagina(
 
 <div class="fila">
   <div class="panel">
-    <label for="archivo">1. Documento PDF</label>
-    <input type="file" id="archivo" accept="application/pdf">
+    <label>1. Documentos PDF</label>
+    <div id="zona" class="vacia">
+      <b>Suelta tus PDF aquí</b>, o
+      <button type="button" id="elegir">elígelos</button>.
+      <div id="lista"></div>
+    </div>
+    <input type="file" id="archivo" accept="application/pdf" multiple class="oculto">
 
     <div id="controles" class="oculto">
       <label for="pagina">2. Página</label>
@@ -197,31 +277,95 @@ def pagina(
   </div>
 </div>
 
+<div id="velo"><div>Suelta los PDF aquí</div></div>
+
 <script>
 const RECT_DEFAULT = {list(rect_default)};
-let sesion = null, paginas = [], escala = 1.5, sel = null;
+const escala = 1.5;
+
+// Cada documento carga su propio estado. `anclado` es lo que separa al que
+// corregiste a mano del que sólo hereda la posición común: al mover el
+// recuadro, los heredados se mueven todos juntos y el anclado se queda donde
+// lo dejaste. Es el caso real de firmar veinte anexos con el sello en el mismo
+// sitio salvo uno.
+let cola = [];   // {{sesion, nombre, paginas, rect, anclado, estado, descarga, error}}
+let activo = -1;
+let rectComun = null;
+
 // Tamaño del último recuadro que dibujó el operador, en puntos PDF. Un clic
 // posterior lo reutiliza: si alguien se tomó el trabajo de elegir un tamaño,
 // no tiene sentido volver a proponerle el de fábrica en el siguiente clic.
 let ultimoTamano = null;
 
 const $ = (id) => document.getElementById(id);
+const doc = () => (activo >= 0 ? cola[activo] : null);
 
+$("elegir").addEventListener("click", () => $("archivo").click());
 $("archivo").addEventListener("change", async (ev) => {{
-  const archivo = ev.target.files[0];
-  if (!archivo) return;
+  await agregarVarios([...ev.target.files]);
+  // Se limpia para que volver a elegir el mismo archivo dispare el evento.
+  ev.target.value = "";
+}});
+
+async function agregarVarios(archivos) {{
+  const pdfs = archivos.filter((a) => a.name.toLowerCase().endsWith(".pdf"));
+  const fuera = archivos.length - pdfs.length;
+  // De a uno y en orden: el servidor rasteriza cada PDF al recibirlo, y veinte
+  // peticiones a la vez sólo se pelean por la CPU. Además así la cola queda en
+  // el mismo orden en que los soltaste.
+  for (const a of pdfs) await agregar(a);
+  if (fuera) mostrar(`${{fuera}} archivo(s) no son PDF y quedaron fuera.`, "error");
+}}
+
+async function agregar(archivo) {{
   const cuerpo = new FormData();
   cuerpo.append("archivo", archivo);
-  const r = await fetch("/documento", {{ method: "POST", body: cuerpo }});
-  if (!r.ok) {{ mostrar((await r.json()).detail, "error"); return; }}
-  const datos = await r.json();
-  sesion = datos.sesion; paginas = datos.paginas;
-  $("pagina").innerHTML = paginas
-    .map((_, i) => `<option value="${{i + 1}}">Página ${{i + 1}} de ${{paginas.length}}</option>`)
-    .join("");
+  let datos;
+  try {{
+    const r = await fetch("/documento", {{ method: "POST", body: cuerpo }});
+    datos = await r.json();
+    if (!r.ok) {{ mostrar(`${{archivo.name}}: ${{datos.detail}}`, "error"); return; }}
+  }} catch (e) {{
+    mostrar(`${{archivo.name}}: ${{e}}`, "error");
+    return;
+  }}
+  cola.push({{
+    sesion: datos.sesion,
+    nombre: datos.nombre || archivo.name,
+    paginas: datos.paginas,
+    // Los que llegan después heredan la posición que ya se marcó, así no hay
+    // que volver a dibujarla por cada tanda que sueltes.
+    rect: rectComun,
+    anclado: false,
+    estado: "en_cola",
+    descarga: null,
+    error: null,
+  }});
   $("controles").classList.remove("oculto");
+  $("zona").classList.remove("vacia");
+  if (activo < 0) seleccionar(cola.length - 1);
+  else {{ poblarPaginas(); pintarCola(); }}
+}}
+
+function seleccionar(indice) {{
+  if (indice < 0 || indice >= cola.length) return;
+  activo = indice;
+  poblarPaginas();
+  pintarCola();
   cargarPagina();
-}});
+}}
+
+function quitar(indice) {{
+  cola.splice(indice, 1);
+  if (!cola.length) {{
+    activo = -1;
+    $("controles").classList.add("oculto");
+    $("zona").classList.add("vacia");
+    pintarCola();
+    return;
+  }}
+  seleccionar(Math.min(indice, cola.length - 1));
+}}
 
 $("pagina").addEventListener("change", cargarPagina);
 $("modo").addEventListener("change", () => {{
@@ -265,11 +409,43 @@ async function sellarPendientes() {{
   }}
 }}
 
-function cargarPagina() {{
-  sel = null; $("marco").style.display = "none"; $("marco").className = "";
+// La página elegida vale para toda la cola, pero «-1» —la última— cae en un
+// número distinto en cada documento. Acá se resuelve contra el que se está
+// mirando; al firmar se manda -1 tal cual y lo resuelve el motor.
+function paginaDe(d) {{
   const n = parseInt($("pagina").value || "1", 10);
-  $("vista").src = `/documento/${{sesion}}/pagina/${{n}}?escala=${{escala}}`;
+  if (n === -1) return d.paginas.length;
+  return Math.min(Math.max(n, 1), d.paginas.length);
 }}
+
+function cargarPagina() {{
+  const d = doc();
+  if (!d) return;
+  $("marco").style.display = "none"; $("marco").className = "";
+  const ruta = `/documento/${{d.sesion}}/pagina/${{paginaDe(d)}}?escala=${{escala}}`;
+  // Si el src no cambia el navegador no dispara `load`, y el recuadro no se
+  // repintaría nunca. Pasa al volver al documento que ya estabas mirando.
+  if ($("vista").src.endsWith(ruta)) pintarRect();
+  else $("vista").src = ruta;
+}}
+
+// El recuadro guardado está en puntos PDF; para mostrarlo hay que traerlo de
+// vuelta a píxeles de la imagen, con el eje Y al revés. Es la inversa exacta de
+// guardarSeleccion, y hace falta porque ahora un recuadro puede haberse
+// dibujado sobre OTRO documento, quizá de otro tamaño de hoja.
+function pintarRect() {{
+  const d = doc();
+  const caja = $("vista").getBoundingClientRect();
+  if (!d || !d.rect || !caja.width) return;
+  const pag = d.paginas[paginaDe(d) - 1];
+  if (!pag) return;
+  const [x1, y1, x2, y2] = d.rect;
+  dibujar(
+    {{ x: (x1 / pag.ancho) * caja.width, y: (1 - y2 / pag.alto) * caja.height }},
+    {{ x: (x2 / pag.ancho) * caja.width, y: (1 - y1 / pag.alto) * caja.height }},
+  );
+}}
+$("vista").addEventListener("load", pintarRect);
 
 // Selección del recuadro. Se trabaja en píxeles de la imagen y al final se
 // convierte a puntos PDF, que tienen el origen abajo a la izquierda.
@@ -312,8 +488,8 @@ const MINIMO_PT = 24;
 const UMBRAL_CLIC = 6;
 
 function esquinasDesdeClic(punto, caja) {{
-  const n = parseInt($("pagina").value || "1", 10);
-  const pag = paginas[n - 1];
+  const d = doc();
+  const pag = d.paginas[paginaDe(d) - 1];
   // Los tamaños están en puntos PDF; hay que pasarlos a la escala en que se
   // está mostrando la página.
   const factor = caja.width / pag.ancho;
@@ -362,8 +538,8 @@ $("qrpos").addEventListener("change", () => {{
 }});
 
 function guardarSeleccion(a, b, caja) {{
-  const n = parseInt($("pagina").value || "1", 10);
-  const pag = paginas[n - 1];
+  const d = doc();
+  const pag = d.paginas[paginaDe(d) - 1];
   // La imagen se muestra escalada por CSS: se pasa a proporción de la página
   // y de ahí a puntos, con el eje Y invertido.
   const px = (v) => (v / caja.width) * pag.ancho;
@@ -375,19 +551,83 @@ function guardarSeleccion(a, b, caja) {{
   // usado. Antes se descartaba en silencio y el recuadro desaparecía al
   // soltar, que es exactamente lo que no hay que hacer.
   if ((x2 - x1) < MINIMO_PT || (y2 - y1) < MINIMO_PT) return false;
-  sel = [x1, y1, x2, y2];
   ultimoTamano = {{ ancho: x2 - x1, alto: y2 - y1 }};
+  aplicarRect(activo, [x1, y1, x2, y2]);
   return true;
 }}
 
+// Marcar el recuadro ancla ESE documento a esa posición. Mientras nadie haya
+// corregido ninguno en particular, el primero que se dibuja manda para toda la
+// cola: es el caso normal —veinte anexos con el sello en el mismo sitio— y
+// ahorra repetirlo documento por documento. En cuanto hay dos posiciones
+// distintas, cada anclado se queda con la suya.
+function aplicarRect(indice, rect) {{
+  const solo = !cola.some((d, i) => i !== indice && d.anclado);
+  cola[indice].rect = rect;
+  cola[indice].anclado = true;
+  if (solo) {{
+    rectComun = rect;
+    for (const d of cola) if (!d.anclado) d.rect = rect;
+  }}
+  pintarCola();
+}}
+
 $("firmar").addEventListener("click", async () => {{
-  if (!sesion) return;
+  const pendientes = cola.filter((d) => d.estado !== "firmado");
+  if (!pendientes.length) return;
   const boton = $("firmar");
-  boton.disabled = true; boton.textContent = "Firmando…";
-  const r = RECT_DEFAULT, s = sel || r;
+  boton.disabled = true;
+  $("resultado").innerHTML = "";
+
+  // Secuencial a propósito: cada firma abre el .p12 y lanzarlas todas juntas no
+  // acelera nada. La clave se lee UNA vez, al empezar, y se limpia recién al
+  // terminar la cola entera.
+  const clave = $("clave").value;
+  let hechos = 0, fallidos = 0, ultimo = null;
+
+  for (const d of pendientes) {{
+    d.estado = "firmando"; d.error = null;
+    pintarCola();
+    boton.textContent = `Firmando ${{hechos + fallidos + 1}} de ${{pendientes.length}}…`;
+    try {{
+      const datos = await firmarUno(d, clave);
+      d.estado = "firmado";
+      d.descarga = datos.descarga;
+      ultimo = datos;
+      hechos++;
+    }} catch (e) {{
+      // Un documento que falla no detiene a los demás, igual que firmar_lote en
+      // la terminal: enterarte al final de cuál falló es más útil que quedarte
+      // a mitad de camino con la mitad sin firmar.
+      d.estado = "fallo";
+      d.error = String(e.message || e);
+      fallidos++;
+    }}
+    pintarCola();
+  }}
+
+  let texto = `<div class="aviso ${{fallidos ? "" : "ok"}}">` +
+    `<strong>Firmados ${{hechos}}</strong>` +
+    (fallidos ? `, con error ${{fallidos}}.` : ".") + `</div>`;
+  if (ultimo) {{
+    for (const a of ultimo.avisos || []) texto += `<div class="aviso">${{a}}</div>`;
+    if (!ultimo.sellada_por_tsa) texto +=
+      `<p class="nota">Quedaron en la cola de sellado: cuando tengas internet, ` +
+      `<code>python main.py sellar --pendientes</code>.</p>`;
+  }}
+  $("resultado").innerHTML = texto;
+  $("clave").value = "";
+  boton.disabled = false;
+  actualizarBoton();
+}});
+
+async function firmarUno(d, clave) {{
+  const s = d.rect || RECT_DEFAULT;
   const cuerpo = new FormData();
   cuerpo.append("p12", $("p12").value);
-  cuerpo.append("clave", $("clave").value);
+  cuerpo.append("clave", clave);
+  // -1 viaja tal cual: el motor lo entiende como «la última» y así cada anexo
+  // se firma en la suya, aunque tengan distinto número de páginas.
   cuerpo.append("pagina_numero", $("pagina").value);
   cuerpo.append("x1", Math.round(s[0])); cuerpo.append("y1", Math.round(s[1]));
   cuerpo.append("x2", Math.round(s[2])); cuerpo.append("y2", Math.round(s[3]));
@@ -405,22 +645,121 @@ $("firmar").addEventListener("click", async () => {{
   // esto la hora declarada se grabaría corrida.
   cuerpo.append("huso_minutos", -new Date().getTimezoneOffset());
 
-  try {{
-    const resp = await fetch(`/documento/${{sesion}}/firmar`, {{ method: "POST", body: cuerpo }});
-    const datos = await resp.json();
-    if (!resp.ok) {{ mostrar(datos.detail || "No se pudo firmar", "error"); return; }}
-    let texto = `<div class="aviso ok"><strong>Firmado.</strong><br>` +
-      `${{datos.firmante}} · ${{datos.fecha.descripcion}}<br>` +
-      `<a href="${{datos.descarga}}">Descargar el PDF firmado</a></div>`;
-    for (const a of datos.avisos || []) texto += `<div class="aviso">${{a}}</div>`;
-    if (!datos.sellada_por_tsa) texto +=
-      `<p class="nota">Quedó en la cola de sellado: cuando tengas internet, ` +
-      `<code>python main.py sellar --pendientes</code>.</p>`;
-    $("resultado").innerHTML = texto;
-    $("clave").value = "";
-  }} finally {{
-    boton.disabled = false; boton.textContent = "Firmar documento";
-  }}
+  const resp = await fetch(`/documento/${{d.sesion}}/firmar`, {{ method: "POST", body: cuerpo }});
+  const datos = await resp.json();
+  if (!resp.ok) throw new Error(datos.detail || "No se pudo firmar");
+  return datos;
+}}
+
+// El nombre lo eligió quien creó el archivo y termina dentro de innerHTML.
+// Escaparlo cuesta tres líneas y evita que un PDF llamado con etiquetas dentro
+// se ejecute en la página que maneja la clave.
+function escapar(t) {{
+  const d = document.createElement("div");
+  d.textContent = t;
+  return d.innerHTML;
+}}
+
+function poblarPaginas() {{
+  const antes = $("pagina").value;
+  const maximo = cola.reduce((m, d) => Math.max(m, d.paginas.length), 1);
+  let html = `<option value="-1">La última página de cada documento</option>`;
+  for (let i = 1; i <= maximo; i++) html += `<option value="${{i}}">Página ${{i}}</option>`;
+  $("pagina").innerHTML = html;
+  // Se conserva lo que ya estaba elegido: agregar documentos no debería mover
+  // una decisión que el operador ya tomó.
+  $("pagina").value = antes && [...$("pagina").options].some((o) => o.value === antes)
+    ? antes : "1";
+}}
+
+function actualizarBoton() {{
+  const faltan = cola.filter((d) => d.estado !== "firmado").length;
+  $("firmar").textContent =
+    faltan > 1 ? `Firmar los ${{faltan}}` : "Firmar documento";
+  $("firmar").disabled = faltan === 0;
+}}
+
+const ETIQUETAS = {{
+  en_cola: "", firmando: "Firmando…", firmado: "", fallo: "no se pudo",
+}};
+
+function pintarCola() {{
+  $("lista").innerHTML = cola.map((d, i) => {{
+    const clases = ["doc", d.estado === "en_cola" ? "" : d.estado,
+                    d.anclado ? "anclado" : "", i === activo ? "activo" : ""];
+    let estado = ETIQUETAS[d.estado] || "";
+    if (d.estado === "firmado" && d.descarga) {{
+      estado = `<a href="${{d.descarga}}">Descargar</a>`;
+    }}
+    return `<div class="${{clases.filter(Boolean).join(" ")}}" data-i="${{i}}" ` +
+      `title="${{escapar(d.error || d.nombre)}}">` +
+      `<span class="num">${{String(i + 1).padStart(2, "0")}}</span>` +
+      `<span class="nombre">${{escapar(d.nombre)}}</span>` +
+      `<span class="estado">${{estado}}</span>` +
+      miniatura(d) +
+      `<button type="button" class="quitar" data-quitar="${{i}}" ` +
+      `title="Quitar de la cola">&times;</button></div>`;
+  }}).join("");
+  actualizarBoton();
+}}
+
+// La hoja en miniatura con el sello donde va a caer. Con veinte anexos es lo
+// único que delata al que quedó en otra posición sin abrirlo uno por uno.
+function miniatura(d) {{
+  if (!d.rect) return `<span class="mini"></span>`;
+  const pag = d.paginas[paginaDe(d) - 1];
+  const [x1, y1, x2, y2] = d.rect;
+  const pc = (v) => Math.max(0, Math.min(100, v * 100));
+  const izq = pc(x1 / pag.ancho);
+  const arr = pc(1 - y2 / pag.alto);
+  const an = pc((x2 - x1) / pag.ancho);
+  const al = pc((y2 - y1) / pag.alto);
+  return `<span class="mini"><i style="left:${{izq}}%;top:${{arr}}%;` +
+    `width:${{an}}%;height:${{al}}%"></i></span>`;
+}}
+
+$("lista").addEventListener("click", (e) => {{
+  const quitarlo = e.target.closest("[data-quitar]");
+  if (quitarlo) {{ quitar(parseInt(quitarlo.dataset.quitar, 10)); return; }}
+  const fila = e.target.closest(".doc");
+  if (fila) seleccionar(parseInt(fila.dataset.i, 10));
+}});
+
+$("pagina").addEventListener("change", pintarCola);
+
+// --- Arrastrar y soltar ----------------------------------------------------
+// preventDefault en dragover Y en drop, sin excepción: sin él el navegador abre
+// el PDF soltado y se lleva por delante la página. La cola vive sólo en memoria
+// —qué documentos hay, dónde va el sello de cada uno, cuáles ya se firmaron—
+// así que esa navegación no pierde un archivo: pierde todo el trabajo.
+let profundidad = 0;   // dragenter/dragleave saltan también por cada hijo
+
+function traeArchivos(e) {{
+  return [...(e.dataTransfer?.types || [])].includes("Files");
+}}
+
+window.addEventListener("dragenter", (e) => {{
+  if (!traeArchivos(e)) return;
+  e.preventDefault();
+  profundidad++;
+  $("velo").classList.add("visible");
+}});
+window.addEventListener("dragover", (e) => {{
+  if (!traeArchivos(e)) return;
+  e.preventDefault();
+}});
+window.addEventListener("dragleave", (e) => {{
+  if (!traeArchivos(e)) return;
+  // Sin el contador, el velo parpadea: dragleave se dispara al pasar por
+  // encima de cada elemento de la página, no sólo al salir de la ventana.
+  if (--profundidad <= 0) {{ profundidad = 0; $("velo").classList.remove("visible"); }}
+}});
+window.addEventListener("drop", async (e) => {{
+  if (!traeArchivos(e)) return;
+  e.preventDefault();
+  profundidad = 0;
+  $("velo").classList.remove("visible");
+  await agregarVarios([...e.dataTransfer.files]);
 }});
 
 function mostrar(mensaje, clase) {{
