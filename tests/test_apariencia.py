@@ -129,13 +129,15 @@ def test_el_pie_es_configurable():
 @pytest.mark.parametrize(
     "nombre,esperado",
     [
+        ("VERONICA PATRICIA LALANGUI TRUJILLO", ["VERONICA PATRICIA", "LALANGUI TRUJILLO"]),
         ("WILSON EDMUNDO MONTERO QUIROZ", ["WILSON EDMUNDO", "MONTERO QUIROZ"]),
+        ("WILSON MONTERO QUIROZ", ["WILSON", "MONTERO QUIROZ"]),
         ("ANA LOPEZ", ["ANA LOPEZ"]),
         ("", [""]),
     ],
 )
 def test_el_nombre_se_parte_por_palabras(nombre, esperado):
-    """Cortar por carácter dejaría 'WILSON EDMUND / O MONTERO' — ilegible."""
+    """Nombres arriba y apellidos abajo, respetando las líneas de FirmaEC."""
     assert ap.partir_nombre(nombre) == esperado
 
 

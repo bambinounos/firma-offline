@@ -180,6 +180,8 @@ def _registrar_oid_sello() -> None:
 
     import asn1crypto.tsp  # noqa: F401  (el import es el que registra el OID)
 
+    _ = asn1crypto.tsp
+
     inversa = getattr(cms.ContentType, "_reverse_map", None)
     if inversa is not None and "tst_info" not in inversa:
         # Se reconstruye, no se pone en None: asn1crypto la lee directamente y
