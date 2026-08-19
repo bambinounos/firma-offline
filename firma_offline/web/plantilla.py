@@ -213,7 +213,7 @@ $("archivo").addEventListener("change", async (ev) => {{
   const cuerpo = new FormData();
   cuerpo.append("archivo", archivo);
   const r = await fetch("/documento", {{ method: "POST", body: cuerpo }});
-  if (!r.ok) {{ mostrar((await r.json()).detail, "error"); return; }}
+  if (!r.ok) {{ mostrar(mensajeDeError(await r.json()), "error"); return; }}
   const datos = await r.json();
   sesion = datos.sesion; paginas = datos.paginas;
   $("pagina").innerHTML = paginas
@@ -408,7 +408,7 @@ $("firmar").addEventListener("click", async () => {{
   try {{
     const resp = await fetch(`/documento/${{sesion}}/firmar`, {{ method: "POST", body: cuerpo }});
     const datos = await resp.json();
-    if (!resp.ok) {{ mostrar(datos.detail || "No se pudo firmar", "error"); return; }}
+    if (!resp.ok) {{ mostrar(mensajeDeError(datos), "error"); return; }}
     let texto = `<div class="aviso ok"><strong>Firmado.</strong><br>` +
       `${{datos.firmante}} · ${{datos.fecha.descripcion}}<br>` +
       `<a href="${{datos.descarga}}">Descargar el PDF firmado</a></div>`;
@@ -422,6 +422,22 @@ $("firmar").addEventListener("click", async () => {{
     boton.disabled = false; boton.textContent = "Firmar documento";
   }}
 }});
+
+function mensajeDeError(datos) {{
+  if (typeof datos === "string") return datos;
+  if (datos && typeof datos.detail === "string") return datos.detail;
+  if (datos && Array.isArray(datos.detail)) {{
+    return datos.detail.map((e) => {{
+      const donde = Array.isArray(e.loc) ? e.loc.join(" · ") : "";
+      return (donde ? donde + ": " : "") + (e.msg || "");
+    }}).filter(Boolean).join("<br>");
+  }}
+  if (datos && datos.detail && typeof datos.detail === "object") {{
+    return datos.detail.msg || JSON.stringify(datos.detail);
+  }}
+  try {{ return JSON.stringify(datos); }} catch (_) {{}}
+  return "No se pudo completar la operación";
+}}
 
 function mostrar(mensaje, clase) {{
   $("resultado").innerHTML = `<div class="aviso ${{clase || ""}}">${{mensaje}}</div>`;
@@ -584,7 +600,7 @@ document.getElementById("cfg").addEventListener("submit", async (ev) => {{
   const d = await r.json();
   document.getElementById("resultado").innerHTML = r.ok
     ? '<div class="aviso ok">Guardado.</div>'
-    : `<div class="aviso">${{d.detail || "No se pudo guardar"}}</div>`;
+    : `<div class="aviso">${{mensajeDeError(d)}}</div>`;
 }});
 </script>
 </body></html>

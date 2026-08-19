@@ -33,3 +33,6 @@ dist/
 # === Sistema ===
 .DS_Store
 *.swp
+
+# === Logs ===
+*.log
