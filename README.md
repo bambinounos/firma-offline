@@ -10,6 +10,60 @@ acostumbrado— sin pedirle nada a nadie.
 
 👉 **¿Sólo quieres usarlo?** Ve al [manual de usuario](MANUAL.md).
 
+## Hecho en Linux, y funciona mejor ahí
+
+Corre en Windows y en Mac con Docker Desktop, y los comandos son los mismos.
+Pero conviene decirlo derecho: **en Linux funciona mejor**, y no es una frase de
+compromiso. Son tres diferencias concretas y comprobables.
+
+**El token USB.** Este programa firma con archivos `.p12`, y esa decisión se
+tomó justamente porque un token PKI conectado por USB **no se puede pasar a un
+contenedor en Docker Desktop** de Windows o Mac. En Linux sí: `--device` sobre
+`/dev/bus/usb` más `pcscd` y el token queda disponible adentro. Si algún día
+esto soporta tokens, va a ser una función que en los otros sistemas no existe.
+
+**Los permisos de la llave.** La llave de la autoridad de sellado interna se
+guarda con `chmod 600` — sólo su dueño la lee. En un montaje de Windows esos
+permisos POSIX no se aplican: el archivo queda accesible a cualquier proceso del
+usuario. La llave que firma tus documentos merece esa protección.
+
+**Lo que está probado.** Los 102 tests corren en Linux, y en Linux se midieron
+todas las comparaciones contra el firmador oficial. En Windows con Docker
+Desktop **hay un reporte de que no se comportó igual** —todavía sin el detalle
+de qué falló—, así que por ahora no prometemos que funcione. Preferimos decirlo
+a que te enteres a mitad de camino.
+
+Y hay una razón que no es técnica, y también la decimos: este proyecto existe
+porque existe el software libre. pyHanko, Python, Docker, las herramientas con
+las que se leyó el formato del PDF — todo eso es de alguien que lo regaló. Que
+la firma electrónica de un país no dependa de que un servidor esté arriba es,
+en el fondo, la misma idea. Si esto te sirve y todavía no usas Linux, es un buen
+momento para probarlo.
+
+## Para qué es, y para qué no
+
+**Esto no busca reemplazar a FirmaEC.** FirmaEC es la herramienta oficial, es
+la que valida el Estado y es la que hay que usar cuando funciona.
+
+El problema que resuelve es otro: cuando el servicio se cae —el de la hora, el
+de sellado de tiempo, o el firmador mismo— el trabajo se detiene. Y no se
+detiene un rato: se detiene hasta que alguien más lo restablezca. Quien tiene
+una oferta que subir antes de las 15:00, o una planilla que entregar hoy, no
+puede hacer nada más que esperar. Ese tiempo muerto es el que sale caro, y no
+depende de quien firma.
+
+Este programa existe para esos casos: **seguir trabajando mientras el servicio
+vuelve.** Firma con tu mismo certificado, produce el mismo PAdES estándar que
+valida el sitio oficial, y deja el documento listo. Si además necesitas el sello
+de tiempo acreditado, queda anotado en una cola y se le agrega después, sin
+volver a firmar.
+
+Es un aporte a la comunidad para esa situación puntual, no una alternativa
+permanente ni una crítica al firmador oficial. De hecho todo el esfuerzo de este
+proyecto fue en la dirección contraria: **parecerse lo más posible a FirmaEC**
+—el mismo recuadro, el mismo QR, el mismo subfiltro de firma— para que un
+documento firmado acá sea indistinguible en la práctica de uno firmado allá.
+
 ## Qué hace
 
 - Firma PDF con el recuadro y el QR de FirmaEC (PAdES, `/adbe.pkcs7.detached`).
@@ -187,5 +241,10 @@ programa lo advierte.
 
 ## Licencia
 
-El motor de firma es [pyHanko](https://github.com/MatthiasValvekens/pyHanko)
-(MIT). Este proyecto **no enlaza** la librería de FirmaEC, que es AGPL-3.0.
+**MIT** — ver [LICENSE](LICENSE). Puedes usarlo, modificarlo y redistribuirlo,
+incluso comercialmente, conservando el aviso de copyright.
+
+Se eligió MIT para no imponer obligaciones a quien lo use, y porque es la misma
+del motor: [pyHanko](https://github.com/MatthiasValvekens/pyHanko). Este
+proyecto **no enlaza** la librería de FirmaEC, que es AGPL-3.0 y cuya cláusula
+de red alcanzaría a cualquier servicio web que la usara.

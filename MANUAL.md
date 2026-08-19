@@ -2,6 +2,12 @@
 
 Cómo firmar un documento con **firma-offline**, sin internet.
 
+> **No reemplaza a FirmaEC.** El firmador oficial es el que hay que usar cuando
+> funciona. Esto es para cuando el servicio se cae —la hora, el sellado de
+> tiempo o el firmador— y no puedes quedarte esperando a que lo restablezcan
+> con una oferta por subir. Firma con tu mismo certificado y produce el mismo
+> PAdES que valida el sitio oficial.
+
 ---
 
 ## Antes de empezar (una sola vez)
@@ -55,18 +61,25 @@ tar czf firma-offline.tgz --exclude=.venv --exclude=.git \
 
 ### En Windows
 
-Funciona igual, con Docker Desktop (que usa WSL2). Los comandos son los mismos;
-la única diferencia es abrirlos desde PowerShell en vez de una terminal Linux.
+Funciona, con Docker Desktop. Los comandos son los mismos; la única diferencia
+es abrirlos desde PowerShell en vez de una terminal Linux.
 
-Que sólo acepte archivos `.p12` es justamente lo que lo hace portable: un token
-USB no se puede pasar al contenedor en Docker Desktop, y ese sí habría atado el
-programa a Linux.
+Dicho eso, **en Linux funciona mejor** y conviene saber por qué:
+
+- Un **token USB** no se puede pasar al contenedor en Docker Desktop. En Linux
+  sí. Por eso este programa firma con archivos `.p12`.
+- Los **permisos de la llave** del sello interno (`chmod 600`, sólo su dueño la
+  lee) no se aplican en un montaje de Windows.
+- Todo lo que se probó y se midió acá se hizo **en Linux**. Windows debería
+  andar igual, pero no está verificado en una máquina Windows.
 
 ---
 
 ## Firmar un documento
 
-1. **Elige el PDF.** Botón *Documento PDF*.
+1. **Suelta el PDF en la ventana.** En cualquier parte: la página entera es zona
+   de arrastre. También puedes usar el enlace *elígelos* si prefieres el
+   selector de siempre.
 2. **Elige la página**, si tiene más de una.
 3. **Haz clic donde quieras el sello.** Sobre el nombre, al pie, donde
    corresponda. Aparece un recuadro con la forma que va a tener: el cuadrado es
@@ -78,6 +91,23 @@ programa a Linux.
 
 El PDF firmado queda en la carpeta `salida/` y aparece un enlace para
 descargarlo.
+
+### Varios documentos a la vez
+
+Puedes soltar **varios PDF de golpe** y quedan en una cola. Entonces:
+
+* **Marcas dónde va el sello una sola vez** y vale para todos. Si uno necesita
+  otra posición, haz clic en él en la lista y corrígelo: sólo ese cambia, y su
+  miniatura pasa a verse rellena para que lo distingas de un vistazo.
+* En *Página* puedes elegir **«La última página de cada documento»**. Es lo que
+  necesitas cuando los anexos tienen distinto largo: con un número fijo, el más
+  corto falla.
+* **La clave se escribe una sola vez** para toda la cola.
+* Si uno falla, los demás siguen. Al final cada renglón dice cómo le fue y trae
+  su propio enlace de descarga.
+
+La cola vive en el navegador: si recargas la página, se vacía (los PDF que ya
+firmaste siguen en `salida/`).
 
 ### Si el documento necesita varias firmas
 

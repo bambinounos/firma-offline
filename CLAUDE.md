@@ -8,6 +8,14 @@ Guía para Claude Code (claude.ai/code) al trabajar en este repositorio.
 ninguna llamada de red**. Nació porque FirmaEC —la herramienta oficial del
 Ecuador— no puede firmar sin internet.
 
+**El objetivo NO es reemplazar a FirmaEC**, y conviene tenerlo presente al
+decidir cualquier cosa en este repositorio: es para que nadie pierda horas de
+trabajo esperando a que se restablezca el servicio de hora, el de sellado o el
+firmador. De ahí que todo el esfuerzo vaya en la dirección de **parecerse** al
+firmador oficial —mismo recuadro, mismo QR, mismo subfiltro— y no en
+diferenciarse. Si una decisión hace el resultado menos compatible con FirmaEC,
+probablemente esté mal.
+
 ### Por qué FirmaEC no firma sin conexión (verificado, no supuesto)
 
 Dentro de `firmador-jar-with-dependencies.jar` v4.2.0, el archivo
@@ -65,7 +73,7 @@ python main.py confianza-actualizar --jar ruta/firmador-jar-with-dependencies.ja
 # Web local
 python main.py web        # 127.0.0.1:8091
 
-pytest tests/ -q          # 99 tests, sin red
+pytest tests/ -q          # 115 tests, sin red
 ```
 
 Casi todos aceptan `--json` para que otro programa los orqueste.
@@ -202,11 +210,95 @@ el tamaño del operador— y los modos de `TAMANOS_QR` son atajos que los rellen
 original—, y `apariencia.evaluar_legibilidad_qr` lo advierte en los tres modos
 en vez de entregarlo en silencio.
 
+**La dirección de la autoridad de sellado se guarda al recibirla, no al
+terminar.** Es una preferencia, no un resultado. Sin red el sellado falla —que
+es el caso normal acá— y es justo ahí donde el programa invita a firmar sin
+sello y agregarlo después; si la dirección se perdiera en ese camino, ese
+"después" obligaría a escribirla de nuevo. Además, en `guardar_configuracion` el
+campo **ausente y el campo vacío significan cosas distintas**: vacío es
+"bórrala" (el formulario siempre manda el campo, así que borrarlo a mano es una
+orden), ausente es "no vengo a tocar eso". Con el default en `""` un guardado
+que sólo cambiaba el tamaño del sello borraba la dirección en silencio. Los dos
+casos pasaron de verdad.
+
+**En la cola de la web, uno marca y todos heredan.** Es la semántica de
+`pdf_firma.firmar_lote` —"la misma posición y los mismos datos"— y su política
+de errores también: un documento que falla no detiene a los demás. Dibujar el
+recuadro estando activo un documento lo **ancla**; mientras nadie haya anclado
+otro, ese recuadro manda para toda la cola. La miniatura de cada renglón dibuja
+la hoja con el sello en su posición real, y no es adorno: el modo de fallar de
+este flujo es corregir un documento, olvidarse, y despachar veinte con uno
+descolocado. La miniatura lo delata sin abrirlo.
+
+**El velo del arrastre lleva `pointer-events: none`, igual que `#marco`.** Si
+recibiera el puntero taparía `#vista` y no se podría colocar el sello. Y el
+`preventDefault` va en `dragover` **y** en `drop`: sin el primero no llega el
+`drop`, y sin el segundo el navegador abre el PDF soltado. Como la cola vive
+sólo en memoria, esa navegación no pierde un archivo: pierde todo el trabajo.
+El contador de profundidad existe porque `dragenter`/`dragleave` disparan por
+cada hijo del DOM; sin él el velo parpadea al cruzar el formulario.
+
+**`-1` es "la última página" para el motor, pero no para el rasterizador.**
+`pdf_firma.firmar` lo entiende; `GET /documento/{sesion}/pagina/-1` da 404. Por
+eso la vista previa lo resuelve en el navegador contra el documento activo, y al
+firmar se manda `-1` crudo. Es lo que hace que una cola de anexos de distinto
+largo no falle en el más corto.
+
+**La página entera vive dentro de un f-string.** Cada `{` y `}` de JavaScript y
+de CSS va doblado. Una llave sin doblar no la atrapa pyflakes —el JS es una
+cadena— ni ningún test de la librería: revienta al renderizar, en la cara del
+operador. `tests/test_web.py` tiene la comprobación tonta que lo cubre
+(`assert "{{" not in salida`), y es el test más valioso de ese archivo.
+
 **En la web, un arrastre nunca se pierde.** Había un mínimo de 20 pt que
 descartaba el recuadro en silencio: el operador arrastraba, soltaba y el marco
 desaparecía. Ahora, por debajo del mínimo se trata como un clic y se coloca el
 último tamaño usado (`ultimoTamano`), que además es lo que hace útil el modo
 "caja": se dibuja una vez y los clics siguientes repiten esa medida.
+
+## Estado y quién lo usa
+
+**Quién depende de esto:** `ushay-intelligence` lo instala (`pip install -e
+../firma-offline`) y lo usa como motor de firma de las ofertas del SERCOP desde
+su v1.109. Un cambio que rompa `certificados.cargar()`, `reloj.resolver()` o
+`pdf_firma.firmar()` rompe ese proyecto. Ver ahí `ushay_tool/firma.py` y
+`docs/bitacora-2026-07-28.md`.
+
+**Pendientes, en orden de importancia:**
+
+1. **Nadie ha comprobado todavía que el portal del SERCOP (MFC) acepte un
+   `.ushay` firmado con este motor.** Requiere subir una oferta real. Hasta que
+   se haga, el harness tiene `--firma-motor firmaec` como vuelta atrás.
+2. **Windows con Docker Desktop: hay un reporte de que NO funcionó igual.**
+   Un conocido del operador lo probó y no se comportó como en Linux; falta el
+   detalle de qué falló exactamente. Hasta saberlo, no afirmar que Windows
+   funciona. El `.gitattributes` ya cubre los finales de línea del Dockerfile,
+   así que el problema es otro — sospechas por orden: permisos en los montajes
+   (`chmod` no se aplica), el volumen con nombre del estado, o la construcción
+   de la imagen. Pedir el mensaje de error antes de tocar nada.
+3. Cuando el operador contrate sellos de tiempo, cargar la dirección, usuario y
+   clave de la autoridad en Configuración y probar un sello acreditado de
+   verdad. Las acreditadas no publican endpoint: lo entregan al contratar.
+4. **`estado/web/` no se limpia nunca y ahora crece más rápido.** Cada PDF que
+   se sube por la web deja `estado/web/<uuid>/original.pdf` para siempre; nada
+   lo borra. Antes se acumulaba de a un documento por vez, pero desde que se
+   pueden soltar varios de golpe se llena de a tandas (en el volumen del
+   operador ya había 16 carpetas sólo de pruebas). No es urgente —son unos
+   pocos MB— pero con uso diario crece sin techo.
+   La solución razonable son unas quince líneas: barrer **al crear la app** las
+   carpetas de más de doce horas. Al arrancar y no en cada subida, para que
+   nunca compita con una sesión viva; doce horas porque es más de una jornada y
+   así no toca algo en uso. Tolerante a fallos, como `sellado.anotar_pendiente`:
+   que no se pueda borrar una carpeta no puede impedir que la web arranque.
+   Ojo: `_ruta_trabajo` devuelve 404 si la carpeta no está, así que si el
+   barrido alcanza a una sesión abierta el operador ve "Documento no
+   encontrado". Conviene reescribir ese mensaje a algo como "ese documento ya no
+   está en el servidor; vuelve a soltarlo".
+   Borrar al firmar **no** alcanza: la cola vive sólo en el navegador, así que
+   una recarga a mitad de tanda deja las carpetas huérfanas y sin dueño.
+5. El bloque de texto tiene algo más de aire entre las líneas chicas y el
+   nombre que el del firmador oficial. Es el apilado de dos cajas de texto
+   (pyHanko admite una sola tipografía por caja).
 
 ## Reglas del repositorio
 

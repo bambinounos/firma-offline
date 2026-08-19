@@ -166,6 +166,14 @@ def crear_app(
             pass  # se construye abajo, cuando ya se resolvió la marca
         elif tsa.strip():
             ajustes = sellado.configuracion_tsa(dir_estado)
+            # Se recuerda la dirección ANTES de intentar, igual que «Sellar
+            # pendientes»: es una preferencia, no un resultado. Sin red el
+            # sellado falla, y es justo ahí donde el mensaje invita a firmar sin
+            # sello y agregarlo después — con la dirección ya guardada, ese
+            # después no obliga a volver a escribirla. La clave nunca se guarda.
+            sellado.configurar_tsa(
+                dir_estado, tsa.strip(), tsa_usuario or ajustes["usuario"]
+            )
             sellador = sellado.construir_sellador(
                 tsa.strip(),
                 tsa_usuario or ajustes["usuario"],
@@ -295,8 +303,13 @@ def crear_app(
 
     @app.post("/configuracion")
     def guardar_configuracion(
-        tsa_url: str = Form(""),
-        tsa_usuario: str = Form(""),
+        # `None` y cadena vacía significan cosas distintas acá: vacío es «bórrala»
+        # —el formulario siempre manda el campo, así que borrarlo a mano es una
+        # orden— y ausente es «no vengo a tocar eso». Con el default en "" un
+        # guardado que sólo cambiaba el tamaño del sello borraba en silencio la
+        # dirección de la autoridad de sellado.
+        tsa_url: str = Form(None),
+        tsa_usuario: str = Form(None),
         interna_nombre: str = Form(""),
         interna_organizacion: str = Form(""),
         interna_pais: str = Form("EC"),
@@ -305,7 +318,8 @@ def crear_app(
         ancho_pt: str = Form(""),
         alto_pt: str = Form(""),
     ):
-        sellado.configurar_tsa(dir_estado, tsa_url, tsa_usuario)
+        if tsa_url is not None:
+            sellado.configurar_tsa(dir_estado, tsa_url, tsa_usuario or "")
         preferencias.guardar(
             dir_estado,
             tamano_qr=tamano_qr or None,
