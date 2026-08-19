@@ -12,7 +12,7 @@ codificado en US-ASCII:
     <texto adicional>
 
 y el recuadro muestra "Firmado electrónicamente por: / <NOMBRE> / <pie>" en
-tipografía Courier.
+tipografía CourierPrime, igual que FirmaEC.
 
 Sobre el pie de página: el default conserva la leyenda de FirmaEC porque sigue
 siendo una instrucción cierta —la firma es PAdES estándar con un certificado de
@@ -23,6 +23,7 @@ una CA acreditada, y el validador oficial la lee— pero es configurable con
 from __future__ import annotations
 
 import unicodedata
+from pathlib import Path
 
 #: Recuadro por defecto, en puntos PDF (x1, y1, x2, y2) con origen abajo a la
 #: izquierda, sobre una página A4 (595x842).
@@ -74,6 +75,12 @@ SEPARACION = 1
 _PIXELES_POR_MODULO = 8
 
 _PT_POR_MM = 72.0 / 25.4
+
+#: Ubicación de las fuentes empotradas para el sello. FirmaEC usa CourierPrime
+#: en lugar de la Courier base del PDF, así que la empaquetamos con el programa.
+_DIR_FUENTES = Path(__file__).resolve().parent.parent / "recursos" / "fuentes"
+_FUENTE_REGULAR = _DIR_FUENTES / "CourierPrime-Regular.ttf"
+_FUENTE_NEGRITA = _DIR_FUENTES / "CourierPrime-Bold.ttf"
 
 
 def fecha_para_qr(momento) -> str:
@@ -407,7 +414,7 @@ def _clases_sello():
     import dataclasses
     import qrcode
     from pyhanko.pdf_utils import content
-    from pyhanko.pdf_utils.font.basic import COURIER_META, SimpleFontEngineFactory
+    from pyhanko.pdf_utils.font.opentype import GlyphAccumulatorFactory
     from pyhanko.pdf_utils.images import PdfImage
     from pyhanko.pdf_utils.layout import BoxConstraints
     from pyhanko.pdf_utils.text import pdf_name
@@ -433,24 +440,12 @@ def _clases_sello():
             return self.writer.add_object(contenido.as_form_xobject()), pil.width
 
         def render(self):
-            """Renderiza el QR y las líneas de texto exactamente igual que FirmaEC 5.1.0."""
+            """Renderiza el QR y las líneas de texto con CourierPrime, igual que FirmaEC."""
             qr_ref, natural_qr_size = self._qr_xobject()
             self.set_resource(
                 category=content.ResourceType.XOBJECT,
                 name=pdf_name("/QR"),
                 value=qr_ref,
-            )
-            font1 = SimpleFontEngineFactory("Courier", 0.6, COURIER_META)
-            font2 = SimpleFontEngineFactory("Courier-Bold", 0.6, COURIER_META)
-            self.set_resource(
-                category=content.ResourceType.FONT,
-                name=pdf_name("/F1"),
-                value=font1.create_font_engine(self.writer).as_resource(),
-            )
-            self.set_resource(
-                category=content.ResourceType.FONT,
-                name=pdf_name("/F2"),
-                value=font2.create_font_engine(self.writer).as_resource(),
             )
 
             W = float(self.box.width)
@@ -504,6 +499,25 @@ def _clases_sello():
             f1_size = 3.25 * scale
             f2_size = 6.25 * scale
 
+            font1_factory = GlyphAccumulatorFactory(
+                str(_FUENTE_REGULAR), font_size=f1_size
+            )
+            font2_factory = GlyphAccumulatorFactory(
+                str(_FUENTE_NEGRITA), font_size=f2_size
+            )
+            font1 = font1_factory.create_font_engine(self.writer)
+            font2 = font2_factory.create_font_engine(self.writer)
+            self.set_resource(
+                category=content.ResourceType.FONT,
+                name=pdf_name("/F1"),
+                value=font1.as_resource(),
+            )
+            self.set_resource(
+                category=content.ResourceType.FONT,
+                name=pdf_name("/F2"),
+                value=font2.as_resource(),
+            )
+
             dy_1_2 = 4.28 * scale
             dy_2_3 = 5.42 * scale
             dy_name = 4.94 * scale
@@ -522,24 +536,35 @@ def _clases_sello():
             y2 = y1 - dy_1_2
             y3 = y2 - dy_2_3
 
+            def _comando_texto(fuente, engine, tamano, x, y, texto):
+                if not texto:
+                    return b""
+                return (
+                    b"q BT /%s %g Tf 1 0 0 1 %g %g Tm %s ET Q"
+                    % (
+                        fuente,
+                        tamano,
+                        x,
+                        y,
+                        engine.shape(texto).graphics_ops,
+                    )
+                )
+
             cmds = [b"q"]
             cmds.append(
                 b"q %g 0 0 %g %g %g cm /QR Do Q"
                 % (qr_scale, qr_scale, qr_x, qr_y)
             )
             cmds.append(
-                b"q BT /F1 %g Tf %g %g Td (%s) Tj ET Q"
-                % (f1_size, x_text, y1, _escapar_pdf_winansi(pie))
+                _comando_texto(b"F1", font1, f1_size, x_text, y1, pie)
             )
             cmds.append(
-                b"q BT /F1 %g Tf %g %g Td (%s) Tj ET Q"
-                % (f1_size, x_text, y2, _escapar_pdf_winansi(encabezado))
+                _comando_texto(b"F1", font1, f1_size, x_text, y2, encabezado)
             )
             curr_y = y3
             for linea in lineas_nombre:
                 cmds.append(
-                    b"q BT /F2 %g Tf %g %g Td (%s) Tj ET Q"
-                    % (f2_size, x_text, curr_y, _escapar_pdf_winansi(linea))
+                    _comando_texto(b"F2", font2, f2_size, x_text, curr_y, linea)
                 )
                 curr_y -= dy_name
             cmds.append(b"Q")

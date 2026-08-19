@@ -30,6 +30,9 @@ dist/
 .pytest_cache/
 .ruff_cache/
 
+# === Herramientas locales ===
+.tools/
+
 # === Sistema ===
 .DS_Store
 *.swp

@@ -79,23 +79,19 @@ def generar_sello_aislado(
     )
 
     lineas = ap.partir_nombre(firmante)
-    if tamano_texto is None:
-        tamano_qr_calc, tamano_texto = ap.ajustar_layout_sello(
-            rect, lineas, pie=ap.PIE_DEFAULT, proporcion_nombre=ap.PROPORCION_NOMBRE,
-            posicion_qr=posicion_qr,
-        )
-        print(f"tamano_qr ajustado: {tamano_qr_calc:.1f}, tamano_texto: {tamano_texto:.1f}")
-    else:
-        tamano_qr_calc = ap.lado_qr_para(ap.PROPORCION_QR_DEFECTO)
-
     lado_qr = ap.calcular_lado_qr(
         payload, rect, posicion_qr, ap.PROPORCION_QR_DEFECTO, len(lineas)
     )
-    print(f"lado_qr final: {lado_qr:.1f} pt")
+    if tamano_texto is None:
+        tamano_texto = ap.tamano_texto_para(
+            rect, lineas, lado_qr=lado_qr, posicion_qr=posicion_qr, pie=ap.PIE_DEFAULT
+        )
+        print(f"lado_qr final: {lado_qr:.1f} pt, tamano_texto: {tamano_texto:.1f}")
+    else:
+        print(f"lado_qr final: {lado_qr:.1f} pt")
 
     estilo = ap.estilo_qr(
         pie=ap.PIE_DEFAULT,
-        tamano_qr=tamano_qr_calc,
         posicion_qr=posicion_qr,
         tamano_texto=tamano_texto,
     )
