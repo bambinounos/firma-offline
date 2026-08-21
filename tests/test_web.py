@@ -257,7 +257,9 @@ def test_firmar_una_cola_entera_en_la_ultima_pagina_de_cada_uno(tmp_path, p12_pr
                 tsa_usuario="",
                 tsa_clave="",
                 sello_interno=False,
+                sello_interno_usuario="",
                 posicion_qr="izquierda",
+                proporcion_qr=None,
                 huso_minutos=-300,
                 visible=True,
             ).body
@@ -296,7 +298,9 @@ def test_firmar_con_autoridad_externa_recuerda_su_direccion(tmp_path, p12_prueba
             x1=265, y1=20, x2=555, y2=132, razon="r", ubicacion="u", pie="p",
             modo_fecha="sistema", fecha="",
             tsa="https://tsa.ejemplo.ec/tsr", tsa_usuario="hellbam", tsa_clave="secreta",
-            sello_interno=False, posicion_qr="izquierda", huso_minutos=-300, visible=True,
+            sello_interno=False, sello_interno_usuario="",
+            posicion_qr="izquierda", proporcion_qr=None,
+            huso_minutos=-300, visible=True,
         )
 
     ajustes = sellado.configuracion_tsa(estado)
@@ -322,3 +326,180 @@ def test_la_ultima_pagina_no_se_le_pide_al_rasterizador(tmp_path):
     with pytest.raises(HTTPException) as exc:
         imagen(sesion, -1)
     assert exc.value.status_code == 404
+
+
+# --- Autoridad interna por usuario (servicio hospedado) ---------------------
+
+
+def test_autoridad_interna_por_usuario_sella_la_firma(tmp_path, p12_prueba, clave_p12):
+    """En el sitio hospedado cada usuario tiene su propia autoridad interna:
+    firma con ella y el documento queda sellado (sellada_por_tsa) pero sin
+    fecha oponible a terceros, igual que el sello interno local.
+    """
+    import json
+    import shutil
+
+    app, estado = _armar(tmp_path)
+    shutil.copy(p12_prueba, tmp_path / "certificados" / "prueba.p12")
+
+    crear = _ruta(app, "/tsa-interna/crear", "POST")
+    crear(usuario_id="42", nombre="Sello de prueba", organizacion="", rehacer=False)
+    assert (estado / "usuarios" / "42" / "tsa_interna" / "tsa.cer").is_file()
+
+    subir = _ruta(app, "/documento", "POST")
+    sesion = json.loads(
+        asyncio.run(subir(_Subida("a.pdf", construir_pdf()))).body
+    )["sesion"]
+
+    firmar = _ruta(app, "/documento/{sesion}/firmar", "POST")
+    salida = json.loads(
+        firmar(
+            sesion, p12="prueba.p12", clave=clave_p12, pagina_numero=1,
+            x1=265, y1=20, x2=555, y2=132, razon="r", ubicacion="u", pie="p",
+            modo_fecha="sistema", fecha="",
+            tsa="", tsa_usuario="", tsa_clave="",
+            sello_interno=False, sello_interno_usuario="42",
+            posicion_qr="izquierda", proporcion_qr=None,
+            huso_minutos=-300, visible=True,
+        ).body
+    )
+    assert salida["sellada_por_tsa"]
+    assert not salida["fecha"]["oponible"]
+
+
+def test_firmar_con_sello_interno_sin_autoridad_se_rechaza(tmp_path, p12_prueba, clave_p12):
+    from fastapi import HTTPException
+    import json
+    import shutil
+
+    app, _ = _armar(tmp_path)
+    shutil.copy(p12_prueba, tmp_path / "certificados" / "prueba.p12")
+    subir = _ruta(app, "/documento", "POST")
+    sesion = json.loads(
+        asyncio.run(subir(_Subida("a.pdf", construir_pdf()))).body
+    )["sesion"]
+
+    firmar = _ruta(app, "/documento/{sesion}/firmar", "POST")
+    with pytest.raises(HTTPException) as exc:
+        firmar(
+            sesion, p12="prueba.p12", clave=clave_p12, pagina_numero=1,
+            x1=265, y1=20, x2=555, y2=132, razon="r", ubicacion="u", pie="p",
+            modo_fecha="sistema", fecha="",
+            tsa="", tsa_usuario="", tsa_clave="",
+            sello_interno=False, sello_interno_usuario="99",
+            posicion_qr="izquierda", proporcion_qr=None,
+            huso_minutos=-300, visible=True,
+        )
+    assert exc.value.status_code == 400
+
+
+def test_cambiar_el_texto_de_la_autoridad_la_regenera(tmp_path):
+    """Si cambia el texto de identificación se genera un certificado nuevo: el
+    nombre vive adentro y es lo que ve quien valida el sello.
+    """
+    import json
+
+    app, estado = _armar(tmp_path)
+    crear = _ruta(app, "/tsa-interna/crear", "POST")
+
+    crear(usuario_id="7", nombre="Primer nombre", organizacion="", rehacer=False)
+    cer = estado / "usuarios" / "7" / "tsa_interna" / "tsa.cer"
+    primero = cer.read_bytes()
+
+    crear(usuario_id="7", nombre="Segundo nombre", organizacion="", rehacer=False)
+    assert cer.read_bytes() != primero
+
+    info = _ruta(app, "/tsa-interna/info", "GET")
+    assert json.loads(info("7").body)["nombre"] == "Segundo nombre"
+
+
+def test_el_identificador_de_usuario_no_sale_del_estado(tmp_path):
+    from fastapi import HTTPException
+
+    app, estado = _armar(tmp_path)
+    crear = _ruta(app, "/tsa-interna/crear", "POST")
+
+    # Saneado: los caracteres de ruta desaparecen y queda dentro del estado.
+    crear(usuario_id="../../etc", nombre="Intento de salida", organizacion="", rehacer=False)
+    assert (estado / "usuarios" / "etc" / "tsa_interna" / "tsa.cer").is_file()
+
+    with pytest.raises(HTTPException) as exc:
+        crear(usuario_id="///", nombre="Vacío", organizacion="", rehacer=False)
+    assert exc.value.status_code == 400
+
+
+# --- Validación de certificados subidos ------------------------------------
+
+
+def test_validar_un_certificado_dice_de_quien_es(tmp_path, p12_prueba, clave_p12):
+    """Al guardar un certificado por usuario se comprueba que abre con esa
+    clave y se pide el titular; en el motor no puede quedar ni el archivo.
+    """
+    import json
+
+    app, estado = _armar(tmp_path)
+    validar = _ruta(app, "/certificado/validar", "POST")
+    datos = json.loads(
+        validar(
+            p12_archivo=_Subida("certificado.p12", open(p12_prueba, "rb").read()),
+            clave=clave_p12,
+        ).body
+    )
+    assert datos["titular"]
+    assert datos["hasta"]
+    assert list((estado / "web").iterdir()) == []
+
+
+def test_validar_con_clave_mala_se_rechaza(tmp_path, p12_prueba):
+    from fastapi import HTTPException
+
+    app, _ = _armar(tmp_path)
+    validar = _ruta(app, "/certificado/validar", "POST")
+    with pytest.raises(HTTPException) as exc:
+        validar(
+            p12_archivo=_Subida("c.p12", open(p12_prueba, "rb").read()),
+            clave="no-es-la-clave",
+        )
+    assert exc.value.status_code == 400
+
+
+def test_validar_rechaza_lo_que_no_es_un_p12(tmp_path):
+    from fastapi import HTTPException
+
+    app, _ = _armar(tmp_path)
+    validar = _ruta(app, "/certificado/validar", "POST")
+    with pytest.raises(HTTPException) as exc:
+        validar(p12_archivo=_Subida("foto.png", b"PNG"), clave="x")
+    assert exc.value.status_code == 400
+
+
+# --- Densidad del QR por usuario --------------------------------------------
+
+
+def test_firmar_con_proporcion_del_usuario(tmp_path, p12_prueba, clave_p12):
+    """El servicio hospedado manda la densidad de QR de cada usuario: la
+    configuración global del motor es de quien firmó último, y allá eso
+    mezclaría las preferencias de todos.
+    """
+    import json
+    import shutil
+
+    app, _ = _armar(tmp_path)
+    shutil.copy(p12_prueba, tmp_path / "certificados" / "prueba.p12")
+    subir = _ruta(app, "/documento", "POST")
+    sesion = json.loads(
+        asyncio.run(subir(_Subida("a.pdf", construir_pdf()))).body
+    )["sesion"]
+    firmar = _ruta(app, "/documento/{sesion}/firmar", "POST")
+    salida = json.loads(
+        firmar(
+            sesion, p12="prueba.p12", clave=clave_p12, pagina_numero=1,
+            x1=265, y1=20, x2=555, y2=132, razon="r", ubicacion="u", pie="p",
+            modo_fecha="sistema", fecha="",
+            tsa="", tsa_usuario="", tsa_clave="",
+            sello_interno=False, sello_interno_usuario="",
+            posicion_qr="izquierda", proporcion_qr=0.63,
+            huso_minutos=-300, visible=True,
+        ).body
+    )
+    assert salida["descarga"].endswith(".pdf")
