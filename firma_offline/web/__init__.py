@@ -41,8 +41,8 @@ def crear_app(
     dir_crls: Path,
 ):
     from .. import (
-        FirmaError, certificados, pdf_firma, preferencias, reloj, sellado,
-        tsa_interna, verificacion,
+        ArchivoError, FirmaError, SelloError, certificados, pdf_firma,
+        preferencias, reloj, sellado, tsa_interna, verificacion,
     )
     from .. import apariencia as ap
     from .plantilla import pagina
@@ -71,6 +71,24 @@ def crear_app(
         return sorted(
             p.name for p in carpeta.iterdir() if p.suffix.lower() in (".p12", ".pfx")
         )
+
+    def _dir_tsa_usuario(usuario_id: str) -> Path:
+        """El directorio de la autoridad interna de un usuario del servicio.
+
+        La web local tiene UNA autoridad por instalación; cuando el motor sirve
+        a varios usuarios (el sitio hospedado), cada uno necesita la suya: el
+        texto de identificación responde por quien lo eligió. El identificador
+        viene de la aplicación que hace de puerta, no del navegador, y aun así
+        se sanea para que no pueda apuntar fuera del estado.
+        """
+        limpio = "".join(
+            c for c in (usuario_id or "") if c.isalnum() or c in "-_"
+        )[:64]
+        if not limpio:
+            raise HTTPException(
+                status_code=400, detail="Identificador de usuario inválido"
+            )
+        return Path(dir_estado) / "usuarios" / limpio
 
     @app.get("/", response_class=HTMLResponse)
     def inicio():
@@ -131,7 +149,8 @@ def crear_app(
     @app.post("/documento/{sesion}/firmar")
     def firmar(
         sesion: str,
-        p12: str = Form(...),
+        p12: str = Form(""),
+        p12_archivo: UploadFile = File(None),
         clave: str = Form(...),
         pagina_numero: int = Form(1),
         x1: float = Form(...),
@@ -147,20 +166,39 @@ def crear_app(
         tsa_usuario: str = Form(""),
         tsa_clave: str = Form(""),
         sello_interno: bool = Form(False),
+        sello_interno_usuario: str = Form(""),
         posicion_qr: str = Form(ap.POSICION_QR_DEFAULT),
+        # Densidad del QR. Ausente = la de la configuración local; el servicio
+        # hospedado la manda por usuario, porque allá la configuración global
+        # sería de quien firmó último.
+        proporcion_qr: float = Form(None),
         huso_minutos: int = Form(None),
         visible: bool = Form(True),
     ):
         carpeta = _ruta_trabajo(sesion)
-        ruta_p12 = Path(dir_certificados) / Path(p12).name
-        if not ruta_p12.is_file():
-            raise HTTPException(status_code=400, detail=f"No encuentro {p12}")
+        p12_temporal = None
+        # Duck typing en vez de isinstance: con FastAPI reciente la clase
+        # inyectada puede no ser la misma que el UploadFile importado (ambas
+        # se llaman igual) y el isinstance rechazaba en silencio el archivo.
+        if p12_archivo is not None and getattr(p12_archivo, "filename", None):
+            p12_temporal = carpeta / "subido.p12"
+            with open(p12_temporal, "wb") as fh:
+                shutil.copyfileobj(p12_archivo.file, fh)
+            ruta_p12 = p12_temporal
+        else:
+            ruta_p12 = Path(dir_certificados) / Path(p12).name
+            if not ruta_p12.is_file():
+                raise HTTPException(status_code=400, detail=f"No encuentro {p12}")
 
         sellador = None
         if sello_interno:
             # El sello interno lleva la MISMA hora que la firma, así que el
             # documento no queda con dos fechas distintas.
             pass  # se construye abajo, cuando ya se resolvió la marca
+        elif sello_interno_usuario.strip():
+            # Ídem, pero con la autoridad PROPIA de un usuario del servicio
+            # hospedado: se construye abajo con la marca ya resuelta.
+            pass
         elif tsa.strip():
             ajustes = sellado.configuracion_tsa(dir_estado)
             # Se recuerda la dirección ANTES de intentar, igual que «Sellar
@@ -195,6 +233,15 @@ def crear_app(
             )
             if sello_interno:
                 sellador = tsa_interna.construir_sellador(dir_estado, marca.momento)
+            elif sello_interno_usuario.strip():
+                base = _dir_tsa_usuario(sello_interno_usuario.strip())
+                if not tsa_interna.existe(base):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Este usuario todavía no tiene autoridad de "
+                               "sellado interna: créala antes de firmar.",
+                    )
+                sellador = tsa_interna.construir_sellador(base, marca.momento)
             nombre = (carpeta / "nombre.txt").read_text().strip() or "documento.pdf"
             salida = Path(dir_salida) / f"{Path(nombre).stem}_firmado.pdf"
             contador = 1
@@ -214,7 +261,11 @@ def crear_app(
                 ubicacion=ubicacion,
                 pie=pie,
                 posicion_qr=posicion_qr,
-                proporcion_qr=preferencias.ajustes_qr(dir_estado)["proporcion"],
+                proporcion_qr=(
+                    proporcion_qr
+                    if proporcion_qr is not None
+                    else preferencias.ajustes_qr(dir_estado)["proporcion"]
+                ),
                 visible=visible,
                 timestamper=sellador,
             )
@@ -222,10 +273,17 @@ def crear_app(
             raise HTTPException(
                 status_code=400, detail=_mensaje_de_error(exc, bool(sellador))
             ) from exc
+        except (SelloError, ArchivoError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             clave = ""  # no queda en el marco de la función más de lo necesario
+            if p12_temporal and p12_temporal.is_file():
+                try:
+                    p12_temporal.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
         sellado.anotar_pendiente(dir_estado, resultado)
         resultado["descarga"] = f"/descargar/{Path(resultado['salida']).name}"
@@ -282,6 +340,82 @@ def crear_app(
                 "fallidos": len([r for r in resultados if r.get("error")]),
             }
         )
+
+    # --- Autoridad de sellado interna por usuario (servicio hospedado) -----
+    # La web local crea la suya desde /configuracion; estos endpoints son la
+    # misma operación para el sitio hospedado, donde cada usuario registrado
+    # tiene su propia autoridad (su llave y su certificado, bajo su texto de
+    # identificación). Los llama la aplicación que hace de puerta, no el
+    # navegador directamente.
+
+    @app.post("/tsa-interna/crear")
+    def crear_tsa_usuario(
+        usuario_id: str = Form(...),
+        nombre: str = Form(tsa_interna.NOMBRE_DEFECTO),
+        organizacion: str = Form(""),
+        rehacer: bool = Form(False),
+    ):
+        base = _dir_tsa_usuario(usuario_id)
+        # Cambiar el texto exige regenerar el certificado: el nombre vive
+        # adentro y es lo que ve quien valida el sello (misma regla que la
+        # configuración local).
+        if tsa_interna.existe(base) and not rehacer:
+            actuales = tsa_interna.ajustes(base)
+            if (
+                actuales["nombre"] != (nombre or tsa_interna.NOMBRE_DEFECTO)
+                or actuales["organizacion"] != (organizacion or "")
+            ):
+                rehacer = True
+        datos = tsa_interna.crear(
+            base,
+            nombre=nombre or tsa_interna.NOMBRE_DEFECTO,
+            organizacion=organizacion,
+            rehacer=rehacer,
+        )
+        return JSONResponse(datos)
+
+    @app.get("/tsa-interna/info")
+    def info_tsa_usuario(usuario_id: str):
+        return JSONResponse(tsa_interna.informacion(_dir_tsa_usuario(usuario_id)))
+
+    # --- Validación de certificados subidos (servicio hospedado) -----------
+    # El servicio guarda un .p12 por usuario y antes quiere comprobar que el
+    # archivo abre con esa clave y saber de quién es. La clave viaja sólo para
+    # esta comprobación y el archivo se borra al terminar: acá no queda nada.
+
+    @app.post("/certificado/validar")
+    def validar_certificado(
+        p12_archivo: UploadFile = File(...),
+        clave: str = Form(...),
+    ):
+        if not (p12_archivo.filename or "").lower().endswith((".p12", ".pfx")):
+            raise HTTPException(
+                status_code=400, detail="Solo se aceptan archivos .p12 o .pfx"
+            )
+        carpeta = trabajo / str(uuid.uuid4())
+        carpeta.mkdir(parents=True, exist_ok=True)
+        ruta = carpeta / "subido.p12"
+        try:
+            with open(ruta, "wb") as fh:
+                shutil.copyfileobj(p12_archivo.file, fh)
+            try:
+                _, datos = certificados.cargar(ruta, clave)
+            except FirmaError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            return JSONResponse(
+                {
+                    "titular": datos.titular,
+                    "autoridad": datos.autoridad,
+                    "hasta": datos.hasta.isoformat() if datos.hasta else "",
+                }
+            )
+        finally:
+            clave = ""  # no queda en el marco de la función más de lo necesario
+            try:
+                ruta.unlink(missing_ok=True)
+                carpeta.rmdir()
+            except OSError:
+                pass
 
     @app.get("/configuracion", response_class=HTMLResponse)
     def configuracion():
