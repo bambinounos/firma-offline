@@ -1,6 +1,6 @@
 # Motor de firma. MIT: a diferencia de la librería oficial de FirmaEC (AGPL-3.0,
 # con cláusula de red), no impone obligaciones al servir la web.
-pyHanko==0.34.1
+pyHanko[opentype]==0.34.1
 pyhanko-certvalidator==0.30.2
 
 # Cliente HTTP del sellado de tiempo. pyHanko lo importa sólo al pedir el sello,

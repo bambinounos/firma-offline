@@ -106,6 +106,31 @@ def firmar(
     try:
         previos = campos_existentes(entrada)
     except Exception as exc:
+        # Los PDF con xref híbrida (los que genera Word) los abre PyMuPDF pero
+        # no pyHanko. Se reescriben una vez y se reintenta.
+        if _es_error_hybrid_xrefs(exc):
+            temporal = _reparar_pdf(entrada)
+            try:
+                return firmar(
+                    temporal,
+                    firmante,
+                    datos,
+                    marca,
+                    salida=destino,
+                    pagina=pagina,
+                    rect=rect,
+                    razon=razon,
+                    ubicacion=ubicacion,
+                    pie=pie,
+                    extra_qr=extra_qr,
+                    validar_con=validar_con,
+                    visible=visible,
+                    posicion_qr=posicion_qr,
+                    proporcion_qr=proporcion_qr,
+                    timestamper=timestamper,
+                )
+            finally:
+                temporal.unlink(missing_ok=True)
         # Leer el PDF ya puede fallar (archivo corrupto, no es un PDF). Se
         # traduce acá para que un lote no se caiga por un archivo malo.
         raise FirmaError(_mensaje_error_firma(exc, entrada, pagina)) from exc
@@ -168,6 +193,29 @@ def firmar(
     except Exception as exc:
         if destino.exists():
             destino.unlink(missing_ok=True)
+        if _es_error_hybrid_xrefs(exc):
+            temporal = _reparar_pdf(entrada)
+            try:
+                return firmar(
+                    temporal,
+                    firmante,
+                    datos,
+                    marca,
+                    salida=destino,
+                    pagina=pagina,
+                    rect=rect,
+                    razon=razon,
+                    ubicacion=ubicacion,
+                    pie=pie,
+                    extra_qr=extra_qr,
+                    validar_con=validar_con,
+                    visible=visible,
+                    posicion_qr=posicion_qr,
+                    proporcion_qr=proporcion_qr,
+                    timestamper=timestamper,
+                )
+            finally:
+                temporal.unlink(missing_ok=True)
         raise FirmaError(_mensaje_error_firma(exc, entrada, pagina)) from exc
 
     return {
@@ -218,6 +266,26 @@ def _mensaje_error_firma(exc: Exception, entrada: Path, pagina: int) -> str:
     ):
         return f"'{entrada.name}' no parece un PDF válido."
     return f"No pude firmar '{entrada.name}': {type(exc).__name__}: {texto}"
+
+
+def _es_error_hybrid_xrefs(exc: Exception) -> bool:
+    """pyHanko rechaza por defecto los PDF con secciones híbridas de xref.
+
+    Microsoft Word genera este tipo de PDF. La alternativa es reescribir el
+    archivo con una biblioteca que sí los tolere (PyMuPDF) y volver a intentar
+    la firma sobre la copia reparada.
+    """
+    return "hybrid cross-reference" in str(exc).lower()
+
+
+def _reparar_pdf(ruta: Path) -> Path:
+    """Reescribe un PDF con PyMuPDF para eliminar estructuras no soportadas."""
+    import fitz
+
+    temporal = ruta.with_name(f".{ruta.stem}_reparado{ruta.suffix}")
+    with fitz.open(ruta) as doc:
+        doc.save(temporal, garbage=4, deflate=True)
+    return temporal
 
 
 def firmar_lote(

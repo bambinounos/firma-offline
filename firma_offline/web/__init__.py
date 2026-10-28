@@ -125,9 +125,12 @@ def crear_app(
                 paginas = [
                     {"ancho": p.rect.width, "alto": p.rect.height} for p in doc
                 ]
-        except Exception:
+        except Exception as exc:
             shutil.rmtree(carpeta, ignore_errors=True)
-            raise HTTPException(status_code=400, detail="El archivo no es un PDF válido")
+            raise HTTPException(
+                status_code=400,
+                detail=f"El archivo no es un PDF válido: {exc}",
+            )
 
         (carpeta / "nombre.txt").write_text(archivo.filename or "documento.pdf")
         return JSONResponse(
