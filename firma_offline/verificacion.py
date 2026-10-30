@@ -56,7 +56,7 @@ def verificar_pdf(
 
     firmas: list[dict] = []
     with open(ruta, "rb") as fh:
-        lector = PdfFileReader(fh)
+        lector = PdfFileReader(fh, strict=False)
         incrustadas = lector.embedded_signatures
         for firma in incrustadas:
             firmas.append(
@@ -248,7 +248,7 @@ def verificar_p7m(
     Si la firma es separada (`.p7s`) hace falta pasar el archivo original.
     """
     from asn1crypto import cms
-    from pyhanko.sign.validation import validate_detached_cms
+    from pyhanko.sign import validation as _pyhanko_val
 
     from . import confianza
 
@@ -289,12 +289,24 @@ def verificar_p7m(
         # que se saca es la copia del contenido, no nada de la firma.
         firmado = _sin_contenido_incrustado(firmado)
 
-    estado = validate_detached_cms(
-        datos,
-        firmado,
-        signer_validation_context=contexto,
-        key_usage_settings=_politica_uso_de_llave(),
-    )
+    if hasattr(_pyhanko_val, "validate_detached_cms"):
+        estado = _pyhanko_val.validate_detached_cms(
+            datos,
+            firmado,
+            signer_validation_context=contexto,
+            key_usage_settings=_politica_uso_de_llave(),
+        )
+    else:
+        import asyncio
+
+        estado = asyncio.run(
+            _pyhanko_val.async_validate_detached_cms(
+                datos,
+                firmado,
+                signer_validation_context=contexto,
+                key_usage_settings=_politica_uso_de_llave(),
+            )
+        )
 
     informe = {
         "archivo": str(ruta),

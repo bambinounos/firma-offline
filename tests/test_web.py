@@ -15,7 +15,7 @@ import io
 
 import pytest
 
-from firma_offline import sellado
+from firma_offline import sellado, tsa_interna
 from firma_offline.web import crear_app
 from firma_offline.web.plantilla import pagina, pagina_configuracion
 
@@ -159,6 +159,22 @@ def test_vaciar_el_campo_a_mano_si_borra_la_autoridad(tmp_path):
     assert sellado.configuracion_tsa(estado)["url"] == ""
 
 
+def test_cambiar_solo_el_pais_regenera_la_autoridad_local(tmp_path):
+    """El país vive en el sujeto del certificado: un guardado que sólo lo
+    cambia a él también debe regenerarlo; un guardado idéntico, no."""
+    app, estado = _armar(tmp_path)
+    _guardar_config(app, interna_nombre="Sello local", crear_interna=True)
+    cer = estado / tsa_interna.DIRECTORIO / tsa_interna.ARCHIVO_CERT
+    primero = cer.read_bytes()
+
+    _guardar_config(app, interna_nombre="Sello local", interna_pais="EC")
+    assert cer.read_bytes() == primero
+
+    _guardar_config(app, interna_nombre="Sello local", interna_pais="PE")
+    assert cer.read_bytes() != primero
+    assert tsa_interna.ajustes(estado)["pais"] == "PE"
+
+
 def test_la_clave_de_la_autoridad_no_se_guarda_nunca(tmp_path):
     app, estado = _armar(tmp_path)
     _guardar_config(app, tsa_url="https://tsa.ejemplo.ec/tsr", tsa_usuario="hellbam")
@@ -270,6 +286,63 @@ def test_firmar_una_cola_entera_en_la_ultima_pagina_de_cada_uno(tmp_path, p12_pr
         assert (tmp_path / "salida" / f"{nombre[:-4]}_firmado.pdf").is_file()
 
 
+def test_firmar_sin_razon_ni_ubicacion_usa_los_textos_por_defecto(
+    tmp_path, p12_prueba, clave_p12
+):
+    """Razón y ubicación vacías no pueden quedar así en el PDF: sin las
+    entradas /Reason y /Location el validador muestra «NULO» en esos campos
+    (y llega a rellenarlos con el texto del recuadro visible). En ese caso
+    van los textos por defecto.
+    """
+    import json
+    import shutil
+
+    from firma_offline import apariencia as ap
+    from pyhanko.pdf_utils.reader import PdfFileReader
+
+    app, estado = _armar(tmp_path)
+    shutil.copy(p12_prueba, tmp_path / "certificados" / "prueba.p12")
+
+    subir = _ruta(app, "/documento", "POST")
+    firmar = _ruta(app, "/documento/{sesion}/firmar", "POST")
+    r = json.loads(asyncio.run(subir(_Subida("doc.pdf", construir_pdf()))).body)
+    salida = json.loads(
+        firmar(
+            r["sesion"],
+            p12="prueba.p12",
+            clave=clave_p12,
+            pagina_numero=1,
+            x1=265, y1=20, x2=555, y2=132,
+            razon="",
+            ubicacion="",
+            pie="p",
+            modo_fecha="sistema",
+            fecha="",
+            tsa="",
+            tsa_usuario="",
+            tsa_clave="",
+            sello_interno=False,
+            sello_interno_usuario="",
+            posicion_qr="izquierda",
+            proporcion_qr=None,
+            huso_minutos=-300,
+            visible=True,
+        ).body
+    )
+    assert salida["razon"] == ap.RAZON_DEFAULT
+    assert salida["ubicacion"] == ap.UBICACION_DEFAULT
+    assert f"RAZON: {ap.RAZON_DEFAULT}" in salida["qr"]
+    assert f"LOCALIZACION: {ap.UBICACION_DEFAULT}" in salida["qr"]
+    # Las entradas que lee el validador están presentes en el PDF.
+    firmado = tmp_path / "salida" / "doc_firmado.pdf"
+    with open(firmado, "rb") as fh:
+        lector = PdfFileReader(fh)
+        (sig,) = lector.embedded_signatures
+        dic = sig.sig_field["/V"].get_object()
+        assert dic["/Reason"] == ap.RAZON_DEFAULT
+        assert dic["/Location"] == ap.UBICACION_DEFAULT
+
+
 def test_firmar_con_autoridad_externa_recuerda_su_direccion(tmp_path, p12_prueba, clave_p12):
     """«Sellar pendientes» ya recordaba la dirección y firmar no, así que quien
     la escribía en el paso 5 —que es donde está el campo— la volvía a escribir
@@ -343,7 +416,8 @@ def test_autoridad_interna_por_usuario_sella_la_firma(tmp_path, p12_prueba, clav
     shutil.copy(p12_prueba, tmp_path / "certificados" / "prueba.p12")
 
     crear = _ruta(app, "/tsa-interna/crear", "POST")
-    crear(usuario_id="42", nombre="Sello de prueba", organizacion="", rehacer=False)
+    crear(usuario_id="42", nombre="Sello de prueba", organizacion="", pais="EC",
+          rehacer=False)
     assert (estado / "usuarios" / "42" / "tsa_interna" / "tsa.cer").is_file()
 
     subir = _ruta(app, "/documento", "POST")
@@ -402,15 +476,46 @@ def test_cambiar_el_texto_de_la_autoridad_la_regenera(tmp_path):
     app, estado = _armar(tmp_path)
     crear = _ruta(app, "/tsa-interna/crear", "POST")
 
-    crear(usuario_id="7", nombre="Primer nombre", organizacion="", rehacer=False)
+    crear(usuario_id="7", nombre="Primer nombre", organizacion="", pais="EC",
+          rehacer=False)
     cer = estado / "usuarios" / "7" / "tsa_interna" / "tsa.cer"
     primero = cer.read_bytes()
 
-    crear(usuario_id="7", nombre="Segundo nombre", organizacion="", rehacer=False)
+    crear(usuario_id="7", nombre="Segundo nombre", organizacion="", pais="EC",
+          rehacer=False)
     assert cer.read_bytes() != primero
 
     info = _ruta(app, "/tsa-interna/info", "GET")
     assert json.loads(info("7").body)["nombre"] == "Segundo nombre"
+
+
+def test_la_autoridad_interna_lleva_organizacion_y_pais(tmp_path):
+    """Como en la configuración local, el sello se identifica con CN, O y C;
+    cambiar cualquiera de los tres regenera el certificado sin pedir «rehacer»."""
+    import json
+
+    from asn1crypto import x509
+
+    app, estado = _armar(tmp_path)
+    crear = _ruta(app, "/tsa-interna/crear", "POST")
+    info = _ruta(app, "/tsa-interna/info", "GET")
+
+    crear(usuario_id="9", nombre="Sello de prueba", organizacion="ACME S.A.",
+          pais="EC", rehacer=False)
+    datos = json.loads(info("9").body)
+    assert datos["organizacion"] == "ACME S.A."
+    assert datos["pais"] == "EC"
+
+    cer = estado / "usuarios" / "9" / "tsa_interna" / "tsa.cer"
+    sujeto = x509.Certificate.load(cer.read_bytes()).subject.native or {}
+    assert sujeto["organization_name"] == "ACME S.A."
+    assert sujeto["country_name"] == "EC"
+    primero = cer.read_bytes()
+
+    crear(usuario_id="9", nombre="Sello de prueba", organizacion="Otra S.A.",
+          pais="EC", rehacer=False)
+    assert cer.read_bytes() != primero
+    assert json.loads(info("9").body)["organizacion"] == "Otra S.A."
 
 
 def test_el_identificador_de_usuario_no_sale_del_estado(tmp_path):
@@ -420,11 +525,13 @@ def test_el_identificador_de_usuario_no_sale_del_estado(tmp_path):
     crear = _ruta(app, "/tsa-interna/crear", "POST")
 
     # Saneado: los caracteres de ruta desaparecen y queda dentro del estado.
-    crear(usuario_id="../../etc", nombre="Intento de salida", organizacion="", rehacer=False)
+    crear(usuario_id="../../etc", nombre="Intento de salida", organizacion="",
+          pais="EC", rehacer=False)
     assert (estado / "usuarios" / "etc" / "tsa_interna" / "tsa.cer").is_file()
 
     with pytest.raises(HTTPException) as exc:
-        crear(usuario_id="///", nombre="Vacío", organizacion="", rehacer=False)
+        crear(usuario_id="///", nombre="Vacío", organizacion="", pais="EC",
+              rehacer=False)
     assert exc.value.status_code == 400
 
 
@@ -503,3 +610,22 @@ def test_firmar_con_proporcion_del_usuario(tmp_path, p12_prueba, clave_p12):
         ).body
     )
     assert salida["descarga"].endswith(".pdf")
+
+
+def test_validar_url_tsa_bloquea_ssrf():
+    from firma_offline import SelloError
+
+    assert sellado.validar_url_tsa("https://freetsa.org/tsr") == "https://freetsa.org/tsr"
+    for prohibida in (
+        "file:///etc/passwd",
+        "http://127.0.0.1:8091/",
+        "http://localhost:8091/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1/tsr",
+        "http://172.17.0.2:8091/",
+        "http://192.168.1.1/tsr",
+        "http://firma:8091/",
+        "https://user:pass@freetsa.org/tsr",
+    ):
+        with pytest.raises(SelloError):
+            sellado.validar_url_tsa(prohibida)

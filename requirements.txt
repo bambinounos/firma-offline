@@ -5,23 +5,27 @@ pyhanko-certvalidator==0.30.2
 
 # Cliente HTTP del sellado de tiempo. pyHanko lo importa sólo al pedir el sello,
 # así que sin esto la falta no aparece hasta que hay internet y ya es tarde.
-aiohttp>=3.9
+# >=3.14.4 corrige CVE-2026-111066, CVE-2026-111064 y CVE-2026-111748.
+aiohttp>=3.14.4
 
 # Criptografía: CMS EnvelopedData para cifrar a un destinatario (PKCS7EnvelopeBuilder)
-# y lectura de certificados.
-cryptography>=46.0
+# y lectura de certificados. >=50.0.0 empaqueta OpenSSL 3.6.3+ (CVE-2026-45447).
+cryptography>=50.0.0
 asn1crypto>=1.5
 
 # QR del recuadro visible (dependencia de pyHanko, se fija explícita porque el
 # formato del QR es parte del contrato con FirmaEC).
+# Pillow>=13.0.0 corrige CVE-2026-112900.
 qrcode>=8.0
-Pillow>=11.0
+Pillow>=13.0.0
 
 # Web local. Las páginas del PDF se rasterizan en el servidor con PyMuPDF y se
 # muestran como imagen: así no hace falta empotrar pdf.js ni pedir nada a un
 # CDN, que es incompatible con el requisito de funcionar sin red.
+# python-multipart>=0.0.27 corrige CVE-2026-42561 y CVE-2026-24486.
+# pymupdf>=1.27.1,<2.0 corrige CVE-2026-3308 y CVE-2026-3029 manteniendo fitz.
 fastapi>=0.115
 uvicorn>=0.34
-python-multipart>=0.0.20
-Jinja2>=3.1
-pymupdf>=1.24
+python-multipart>=0.0.27
+Jinja2>=3.1.6
+pymupdf>=1.27.1,<2.0

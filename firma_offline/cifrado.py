@@ -156,7 +156,7 @@ def certificado_de_pdf_firmado(ruta_pdf: str | Path, destino: str | Path) -> Pat
         raise ArchivoError(f"No encuentro el PDF: {ruta}")
 
     with open(ruta, "rb") as fh:
-        firmas = PdfFileReader(fh).embedded_signatures
+        firmas = PdfFileReader(fh, strict=False).embedded_signatures
         if not firmas:
             raise ArchivoError(f"'{ruta.name}' no tiene ninguna firma.")
         cert = firmas[0].signer_cert

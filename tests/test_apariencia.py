@@ -65,13 +65,14 @@ def test_fecha_del_qr_lleva_dos_puntos_en_el_huso():
     assert ap.fecha_para_qr(momento) == "2026-07-28T09:15:00-05:00"
 
 
-def test_la_fecha_del_qr_lleva_microsegundos_cuando_los_hay():
-    """FirmaEC escribe nanosegundos porque Java los guarda; Python llega a
-    microsegundos y se escriben los seis que realmente tiene."""
+def test_la_fecha_del_qr_se_expresa_en_nanosegundos_como_firmaec():
+    """FirmaEC escribe nueve dígitos (Java llega a nanosegundos). Python llega
+    a microsegundos y se expresan en ns: 980775 µs = 980775000 ns, el valor es
+    idéntico y la línea queda indistinguible de la de FirmaEC."""
     momento = datetime(
         2026, 7, 28, 18, 7, 26, 980775, tzinfo=timezone(timedelta(hours=-5))
     )
-    assert ap.fecha_para_qr(momento) == "2026-07-28T18:07:26.980775-05:00"
+    assert ap.fecha_para_qr(momento) == "2026-07-28T18:07:26.980775000-05:00"
 
 
 def test_una_fecha_declarada_al_segundo_no_inventa_decimales():
@@ -194,3 +195,24 @@ def test_parsear_rect_sin_valor_usa_el_default():
 def test_parsear_rect_rechaza_lo_que_no_sirve(entrada):
     with pytest.raises(ValueError):
         ap.parsear_rect(entrada)
+
+
+# --- línea del productor personalizable (servicio hospedado) --------------
+
+
+def test_linea_productor_personalizable_por_entorno(monkeypatch):
+    """El servicio web indica su propia línea por entorno: dice la verdad
+    (servicio + motor) y de paso no filtra el SO/kernel del servidor."""
+    monkeypatch.setenv(
+        "FIRMA_LINEA_PRODUCTOR",
+        "Firmado digitalmente con FirmaEC 5.2.0 Linux 7.0.0-29-generic",
+    )
+    assert ap.linea_productor() == (
+        "Firmado digitalmente con FirmaEC 5.2.0 Linux 7.0.0-29-generic"
+    )
+
+
+def test_payload_qr_usa_la_linea_personalizada(monkeypatch):
+    monkeypatch.setenv("FIRMA_LINEA_PRODUCTOR", "Firmado digitalmente con Test")
+    payload = ap.construir_payload_qr("X", fecha="2026-08-22T10:00:00-05:00")
+    assert payload.splitlines()[-1] == "Firmado digitalmente con Test"

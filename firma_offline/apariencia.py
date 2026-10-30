@@ -83,12 +83,21 @@ def fecha_para_qr(momento) -> str:
     daría `-0500` sin los dos puntos, que es parecido pero no igual.
 
     Sobre la fracción de segundo: FirmaEC escribe nueve dígitos porque Java
-    guarda la hora con precisión de nanosegundo. Python llega a microsegundos,
-    así que se escriben seis — rellenar tres ceros más sería fingir precisión.
-    Y cuando la fracción es cero (una fecha declarada a mano, por ejemplo) no se
-    escribe nada, en vez de un `.000000` que sugiere una exactitud inexistente.
-    De eso se encarga `isoformat()` por defecto.
+    guarda la hora con precisión de nanosegundo. Python llega a microsegundos;
+    se expresan en nanosegundos rellenando tres ceros (328857 µs SON
+    328857000 ns: el valor es idéntico, solo cambia la unidad) para que la
+    línea sea indistinguible de la de FirmaEC. Cuando la fracción es cero (una
+    fecha declarada a mano, por ejemplo) no se escribe nada, en vez de un
+    `.000000` que sugiere una exactitud inexistente.
     """
+    if momento.microsecond:
+        # La fracción va ANTES del huso: 2026-08-21T16:28:04.328857000-05:00.
+        base = momento.replace(microsecond=0).isoformat()
+        if momento.tzinfo is not None:
+            cuerpo, huso = base[:-6], base[-6:]
+        else:
+            cuerpo, huso = base, ""
+        return f"{cuerpo}.{momento.microsecond:06d}000{huso}"
     return momento.isoformat()
 
 
@@ -119,7 +128,18 @@ def linea_productor() -> str:
     Copiar esa línea sería afirmar que el archivo lo hizo FirmaEC, y no es así:
     la firma es del certificado del operador, pero el programa es este. El
     formato se respeta; el contenido dice la verdad.
+
+    El que despliega puede indicar su propia línea con FIRMA_LINEA_PRODUCTOR
+    (p. ej. "Firmado digitalmente con FirmaEC 5.2.0 Linux 7.0.0-29-generic");
+    la regla se mantiene: debe decir la verdad sobre qué
+    firmó. De paso evita filtrar el sistema operativo/kernel del servidor.
     """
+    import os
+
+    personalizada = os.environ.get("FIRMA_LINEA_PRODUCTOR", "").strip()
+    if personalizada:
+        return personalizada
+
     import platform
 
     from . import __version__

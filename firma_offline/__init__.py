@@ -10,7 +10,7 @@ Convención heredada de ushay-intelligence: las excepciones se definen acá, la
 librería las lanza, y sólo `main.py` llama a `sys.exit()`.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 class FirmaError(Exception):

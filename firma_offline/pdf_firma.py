@@ -48,7 +48,7 @@ def campos_existentes(ruta_pdf: str | Path) -> list[str]:
     from pyhanko.sign import fields
 
     with open(ruta_pdf, "rb") as fh:
-        lector = PdfFileReader(fh)
+        lector = PdfFileReader(fh, strict=False)
         return [nombre for nombre, _, _ in fields.enumerate_sig_fields(lector)]
 
 
@@ -161,7 +161,7 @@ def firmar(
     destino.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(entrada, "rb") as fh_in, open(destino, "wb") as fh_out:
-            escritor = IncrementalPdfFileWriter(fh_in)
+            escritor = IncrementalPdfFileWriter(fh_in, strict=False)
             pdf_signer.sign_pdf(
                 escritor, output=fh_out, appearance_text_params=params
             )

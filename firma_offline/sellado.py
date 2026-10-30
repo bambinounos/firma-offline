@@ -75,16 +75,69 @@ def configurar_tsa(estado_dir: str | Path, url: str, usuario: str = "") -> dict:
     return datos
 
 
+def validar_url_tsa(url: str) -> str:
+    """Valida que la dirección de la TSA sea una URL HTTP(S) pública válida.
+
+    Impide usar el motor de firma como vector de SSRF hacia loopback, redes
+    privadas RFC1918, metadatos cloud (169.254.169.254) o nombres internos de
+    contenedores Docker sin dominio.
+    """
+    import ipaddress
+    from urllib.parse import urlparse
+
+    limpia = (url or "").strip()
+    if not limpia:
+        raise SelloError("La dirección de la autoridad de sellado está vacía.")
+    parsed = urlparse(limpia)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise SelloError(
+            "La dirección de la autoridad de sellado debe empezar con http:// o https://."
+        )
+    if parsed.username or parsed.password:
+        raise SelloError(
+            "No incluyas usuario ni contraseña dentro de la URL de la TSA; "
+            "usa los campos separados."
+        )
+    host = parsed.hostname.lower().rstrip(".")
+    if host in ("localhost", "firma", "datos-hellbam", "firma-offline-web") or host.endswith(
+        (".local", ".internal", ".docker", ".lan")
+    ):
+        raise SelloError(
+            "La dirección de la autoridad de sellado no puede apuntar a un host local o interno."
+        )
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        if "." not in host:
+            raise SelloError(
+                "La dirección de la autoridad de sellado debe tener un dominio público válido."
+            )
+    else:
+        if (
+            ip.is_loopback
+            or ip.is_private
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_unspecified
+            or ip.is_reserved
+        ):
+            raise SelloError(
+                "La dirección de la autoridad de sellado no puede ser una IP privada o local."
+            )
+    return limpia
+
+
 def construir_sellador(url: str, usuario: str = "", clave: str = ""):
     """Arma el cliente RFC-3161, con credenciales si la autoridad las pide."""
     from pyhanko.sign.timestamps import HTTPTimeStamper
 
+    url_valida = validar_url_tsa(url)
     autenticacion = None
     if usuario:
         import aiohttp
 
         autenticacion = aiohttp.BasicAuth(usuario, clave or "")
-    return HTTPTimeStamper(url, auth=autenticacion)
+    return HTTPTimeStamper(url_valida, auth=autenticacion)
 
 
 def _ruta_cola(estado_dir: str | Path) -> Path:
@@ -182,12 +235,12 @@ def sellar(
     try:
         if en_sitio:
             with open(entrada, "r+b") as fh:
-                escritor = IncrementalPdfFileWriter(fh)
+                escritor = IncrementalPdfFileWriter(fh, strict=False)
                 sellador.timestamp_pdf(escritor, md_algorithm, in_place=True)
         else:
             destino.parent.mkdir(parents=True, exist_ok=True)
             with open(entrada, "rb") as fh_in, open(destino, "wb") as fh_out:
-                escritor = IncrementalPdfFileWriter(fh_in)
+                escritor = IncrementalPdfFileWriter(fh_in, strict=False)
                 sellador.timestamp_pdf(escritor, md_algorithm, output=fh_out)
     except Exception as exc:
         raise SelloError(_mensaje_error_sello(exc, url_tsa)) from exc

@@ -204,3 +204,22 @@ def test_listar_pdfs_saltea_los_ya_firmados(tmp_path):
     (carpeta / "a.pdf").write_bytes(construir_pdf())
     (carpeta / "a_firmado.pdf").write_bytes(construir_pdf())
     assert [p.name for p in pdf_firma.listar_pdfs(carpeta)] == ["a.pdf"]
+
+
+def test_firma_pdf_con_secciones_xref_hibridas(tmp_path, firmante_y_datos):
+    """Los PDF generados por Excel o modificados por iText suelen tener secciones
+    xref híbridas (/XRefStm). Deben firmarse sin fallar por strict=True."""
+    from pathlib import Path
+
+    firmante, datos = firmante_y_datos
+    planillla = Path("/home/hellbamsa/Downloads/PLANILLLA.pdf")
+    if not planillla.is_file():
+        pytest.skip("PLANILLLA.pdf no disponible en este entorno")
+    salida = tmp_path / "planillla_firmada.pdf"
+    resultado = pdf_firma.firmar(
+        planillla, firmante, datos, reloj.resolver(estado_dir=tmp_path), salida=salida
+    )
+    assert salida.is_file()
+    assert resultado["campo"] == "Firma1"
+    assert resultado["firmas_previas"] == 2
+

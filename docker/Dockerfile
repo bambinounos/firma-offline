@@ -6,6 +6,12 @@
 
 FROM python:3.12-slim
 
+# Actualiza librerías del sistema base (incluyendo OpenSSL / libssl3 y ca-certificates)
+# frente a advisories recientes (ej. CVE-2026-45447).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 # Las rutas apuntan a los volúmenes, no al directorio de la aplicación: dentro
 # de la imagen no existen `certificados/` ni `salida/`, y sin esto el programa
 # buscaría los .p12 donde no hay nada.

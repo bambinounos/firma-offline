@@ -49,13 +49,29 @@ def firmar_archivo(
 
     contenido = entrada.read_bytes()
     try:
-        firma = firmante.sign_general_data(
-            contenido,
-            "sha256",
-            detached=separada,
-            timestamp=marca.momento,
-            timestamper=timestamper,
-        )
+        if hasattr(firmante, "sign_general_data"):
+            firma = firmante.sign_general_data(
+                contenido,
+                "sha256",
+                detached=separada,
+                timestamp=marca.momento,
+                timestamper=timestamper,
+            )
+        else:
+            import asyncio
+            from pyhanko.sign.signers.pdf_cms import PdfCMSSignedAttributes
+
+            firma = asyncio.run(
+                firmante.async_sign_general_data(
+                    contenido,
+                    "sha256",
+                    detached=separada,
+                    timestamper=timestamper,
+                    signed_attr_settings=PdfCMSSignedAttributes(
+                        signing_time=marca.momento
+                    ),
+                )
+            )
     except Exception as exc:
         raise FirmaError(
             f"No pude firmar '{entrada.name}': {type(exc).__name__}: {exc}"

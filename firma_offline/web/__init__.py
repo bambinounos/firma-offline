@@ -157,8 +157,10 @@ def crear_app(
         y1: float = Form(...),
         x2: float = Form(...),
         y2: float = Form(...),
-        razon: str = Form(ap.RAZON_DEFAULT),
-        ubicacion: str = Form(ap.UBICACION_DEFAULT),
+        # Vacíos por defecto: el que decide es el operador, y el endpoint
+        # completa los textos por defecto al firmar (ver la llamada a firmar).
+        razon: str = Form(""),
+        ubicacion: str = Form(""),
         pie: str = Form(ap.PIE_DEFAULT),
         modo_fecha: str = Form("sistema"),
         fecha: str = Form(""),
@@ -200,18 +202,27 @@ def crear_app(
             # hospedado: se construye abajo con la marca ya resuelta.
             pass
         elif tsa.strip():
+            try:
+                tsa_limpia = sellado.validar_url_tsa(tsa)
+            except SelloError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
             ajustes = sellado.configuracion_tsa(dir_estado)
             # Se recuerda la dirección ANTES de intentar, igual que «Sellar
             # pendientes»: es una preferencia, no un resultado. Sin red el
             # sellado falla, y es justo ahí donde el mensaje invita a firmar sin
             # sello y agregarlo después — con la dirección ya guardada, ese
             # después no obliga a volver a escribirla. La clave nunca se guarda.
+            # Si la URL cambió respecto a la guardada y no se mandó usuario, no
+            # se arrastra el usuario anterior (evita mezclar cuentas en servidor).
+            usuario_efectivo = tsa_usuario or (
+                ajustes["usuario"] if tsa_limpia == ajustes["url"] else ""
+            )
             sellado.configurar_tsa(
-                dir_estado, tsa.strip(), tsa_usuario or ajustes["usuario"]
+                dir_estado, tsa_limpia, usuario_efectivo
             )
             sellador = sellado.construir_sellador(
-                tsa.strip(),
-                tsa_usuario or ajustes["usuario"],
+                tsa_limpia,
+                usuario_efectivo,
                 tsa_clave or ajustes["clave"],
             )
             # Con sello de la autoridad, la hora la pone ella: el modo manual
@@ -257,8 +268,11 @@ def crear_app(
                 salida=salida,
                 pagina=pagina_numero,
                 rect=(int(x1), int(y1), int(x2), int(y2)),
-                razon=razon,
-                ubicacion=ubicacion,
+                # Vacíos van los textos por defecto: sin las entradas /Reason y
+                # /Location el validador muestra «NULO» en esos campos (y llega
+                # a rellenarlos con el texto del recuadro visible).
+                razon=razon or ap.RAZON_DEFAULT,
+                ubicacion=ubicacion or ap.UBICACION_DEFAULT,
                 pie=pie,
                 posicion_qr=posicion_qr,
                 proporcion_qr=(
@@ -353,23 +367,26 @@ def crear_app(
         usuario_id: str = Form(...),
         nombre: str = Form(tsa_interna.NOMBRE_DEFECTO),
         organizacion: str = Form(""),
+        pais: str = Form("EC"),
         rehacer: bool = Form(False),
     ):
         base = _dir_tsa_usuario(usuario_id)
-        # Cambiar el texto exige regenerar el certificado: el nombre vive
-        # adentro y es lo que ve quien valida el sello (misma regla que la
+        # Cambiar el texto exige regenerar el certificado: el sujeto (CN, O, C)
+        # vive adentro y es lo que ve quien valida el sello (misma regla que la
         # configuración local).
         if tsa_interna.existe(base) and not rehacer:
             actuales = tsa_interna.ajustes(base)
             if (
                 actuales["nombre"] != (nombre or tsa_interna.NOMBRE_DEFECTO)
                 or actuales["organizacion"] != (organizacion or "")
+                or actuales["pais"] != (pais or "EC")
             ):
                 rehacer = True
         datos = tsa_interna.crear(
             base,
             nombre=nombre or tsa_interna.NOMBRE_DEFECTO,
             organizacion=organizacion,
+            pais=pais or "EC",
             rehacer=rehacer,
         )
         return JSONResponse(datos)
@@ -458,13 +475,14 @@ def crear_app(
             alto_pt=alto_pt or None,
         )
         if crear_interna or tsa_interna.existe(dir_estado):
-            # Cambiar el texto exige regenerar el certificado: el nombre vive
-            # adentro y es lo que ve quien valide el sello.
+            # Cambiar el texto exige regenerar el certificado: el sujeto
+            # (CN, O, C) vive adentro y es lo que ve quien valide el sello.
             hay = tsa_interna.existe(dir_estado)
+            actuales = tsa_interna.ajustes(dir_estado)
             distinto = (
-                tsa_interna.ajustes(dir_estado)["nombre"] != (interna_nombre or "")
-                or tsa_interna.ajustes(dir_estado)["organizacion"]
-                != (interna_organizacion or "")
+                actuales["nombre"] != (interna_nombre or tsa_interna.NOMBRE_DEFECTO)
+                or actuales["organizacion"] != (interna_organizacion or "")
+                or actuales["pais"] != (interna_pais or "EC")
             )
             tsa_interna.crear(
                 dir_estado,
